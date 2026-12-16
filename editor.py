@@ -1,7 +1,8 @@
 """Code editor widget for Stellar Text.
 
 Provides a QPlainTextEdit with a custom line-number gutter, current-line
-highlighting, automatic indentation and Tab-inserts-spaces behaviour.
+highlighting, automatic indentation, Tab-inserts-spaces behaviour and
+Pygments-backed syntax highlighting (see syntax_highlighter.py).
 """
 
 import re
@@ -10,6 +11,8 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF,
                            QPainter, QPalette, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
+
+from syntax_highlighter import StellarSyntaxHighlighter
 
 # --- Colour palette (Sublime-ish dark) -------------------------------------
 EDITOR_BG = QColor("#1e2127")
@@ -85,7 +88,27 @@ class CodeEditor(QPlainTextEdit):
         self.cursorPositionChanged.connect(self._cursor_moved)
         self._update_line_number_area_width()
 
+        # Syntax highlighting: Pygments-backed, enabled per language.  The
+        # main window picks the language from the file extension when a file
+        # is opened; the status-bar selector can override it at any time.
+        self._highlighter = StellarSyntaxHighlighter(self.document())
+
     # -- Public API ---------------------------------------------------------
+
+    @property
+    def syntax_language(self) -> str:
+        """Key of the active highlighting language.
+
+        This is a Pygments alias (e.g. ``"python"``) or, for languages that
+        are not in the curated list, the lexer's own name."""
+        return self._highlighter.language
+
+    def set_syntax_language(self, name: str):
+        """Highlight the document as the given language.
+
+        ``name`` is a Pygments alias (e.g. ``"python"``) or lexer name;
+        unknown names fall back to plain text.  Re-highlights immediately."""
+        self._highlighter.set_language(name)
 
     def increase_font_size(self):
         self._set_font_size(self.font().pointSize() + 1)

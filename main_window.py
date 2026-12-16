@@ -4,15 +4,16 @@ import os
 
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
-                               QMessageBox, QStackedWidget, QTabBar,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
+                               QMainWindow, QMessageBox, QStackedWidget,
+                               QTabBar, QVBoxLayout, QWidget)
 
 from editor import CodeEditor
 from find_replace import FindReplaceDialog
 from minimap import MinimapWidget
 from session import SessionStore
-from syntax_highlighter import StellarSyntaxHighlighter
+from syntax_highlighter import (LANGUAGES, detect_language,
+                                display_name_for)
 
 APP_NAME = "Stellar Text"
 
@@ -69,6 +70,30 @@ QLineEdit {
     border-radius: 3px;
     padding: 4px 6px;
     selection-background-color: #3e4451;
+}
+QComboBox {
+    background: #21242c;
+    color: #c5cad3;
+    border: 1px solid #3a4150;
+    border-radius: 3px;
+    padding: 1px 6px;
+}
+QComboBox:hover {
+    background: #2c313a;
+}
+QComboBox:pressed {
+    background: #262b34;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 16px;
+}
+QComboBox QAbstractItemView {
+    background: #23262e;
+    color: #c5cad3;
+    border: 1px solid #3a4150;
+    selection-background-color: #3a4150;
+    selection-color: #f8f8f2;
 }
 QPushButton {
     background: #2c313a;
@@ -139,6 +164,17 @@ class MainWindow(QMainWindow):
 
         self._line_column_label = QLabel("Ln 1, Col 1")
         self.statusBar().addPermanentWidget(self._line_column_label)
+
+        # Language selector in the bottom-right corner (Sublime-style): it
+        # shows the active file's syntax and lets the user override it.  The
+        # item data is the Pygments language key persisted with the session.
+        self._syntax_combo = QComboBox()
+        for display, alias in LANGUAGES:
+            self._syntax_combo.addItem(display, alias)
+        self._syntax_combo.currentIndexChanged.connect(self._syntax_selected)
+        self.statusBar().addPermanentWidget(self._syntax_combo)
+        # Guard against re-entrancy while the combo is synced programmatically.
+        self._syncing_syntax = False
 
         self._create_actions()
         self._create_menus()
@@ -237,7 +273,9 @@ class MainWindow(QMainWindow):
         editor.setPlainText(content)
         editor.document().setModified(False)
         editor.file_path = path
-        StellarSyntaxHighlighter(editor.document())
+        # Sublime-style: the file extension decides the syntax.  Untitled
+        # buffers start as Plain Text.
+        editor.set_syntax_language(detect_language(path))
 
         editor.cursorPositionChanged.connect(self._update_status_bar)
         editor.document().modificationChanged.connect(self._update_title)
@@ -264,6 +302,7 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._update_status_bar()
         self._minimap.set_editor(self._current_editor())
+        self._sync_syntax_combo()
         # Keep an open find/replace bar bound to the newly focused editor.
         if self._find_dialog.isVisible():
             editor = self._current_editor()
@@ -287,6 +326,39 @@ class MainWindow(QMainWindow):
         cursor = editor.textCursor()
         self._line_column_label.setText(
             f"Ln {cursor.blockNumber() + 1}, Col {cursor.columnNumber() + 1}")
+
+    # -- Syntax language selector ---------------------------------------------
+
+    def _syntax_selected(self, _index):
+        # Ignore changes caused by _sync_syntax_combo() itself.
+        if self._syncing_syntax:
+            return
+        editor = self._current_editor()
+        if editor is None:
+            return
+        alias = self._syntax_combo.currentData()
+        if alias is None:
+            return
+        editor.set_syntax_language(alias)
+        self._schedule_session_save()
+
+    def _sync_syntax_combo(self):
+        """Point the combo at the active editor's language."""
+        editor = self._current_editor()
+        if editor is None:
+            return
+        combo = self._syntax_combo
+        alias = editor.syntax_language
+        index = combo.findData(alias)
+        if index < 0:
+            # A language outside the curated list: add a temporary entry so
+            # the combo reflects the real language.
+            index = combo.count()
+            combo.addItem(display_name_for(alias), alias)
+        if combo.currentIndex() != index:
+            self._syncing_syntax = True
+            combo.setCurrentIndex(index)
+            self._syncing_syntax = False
 
     # -- File operations -----------------------------------------------------
 
@@ -430,6 +502,7 @@ class MainWindow(QMainWindow):
                 "content": editor.toPlainText(),
                 "modified": editor.document().isModified(),
                 "cursor": [cursor.blockNumber(), cursor.columnNumber()],
+                "syntax": editor.syntax_language,
             })
         return {"tabs": tabs, "active": max(self.tabs.currentIndex(), 0)}
 
@@ -471,6 +544,14 @@ class MainWindow(QMainWindow):
         title = None if path else entry.get("title")
         editor = self._add_editor(content, path, title=title)
         editor.document().setModified(modified)
+
+        # A language explicitly saved with the buffer wins over re-detection
+        # from the path; session files from older versions lack the field and
+        # keep whatever _add_editor detected.
+        syntax = entry.get("syntax")
+        if isinstance(syntax, str):
+            editor.set_syntax_language(syntax)
+            self._sync_syntax_combo()
 
         # Restore the caret position saved with the buffer.
         line, col = entry.get("cursor") or [0, 0]

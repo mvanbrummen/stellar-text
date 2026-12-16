@@ -2,7 +2,7 @@
 
 A lightweight, native Linux text editor inspired by Sublime Text. Built with
 Python 3 and PySide6 (Qt for Python), with a clean dark theme, tabbed
-documents, line numbers and basic syntax highlighting.
+documents, line numbers and Sublime-style syntax highlighting.
 
 ## Features
 
@@ -10,7 +10,9 @@ documents, line numbers and basic syntax highlighting.
 - Minimap (overview ruler) on the right: drag the overlay to scroll or
   click elsewhere to jump
 - Line numbers, current-line highlighting and a monospaced programming font
-- Basic syntax highlighting (comments, strings, keywords, numbers)
+- Sublime-style syntax highlighting in a One Dark colour scheme, powered by
+  Pygments: the file extension picks the language automatically, and the
+  status-bar selector (bottom-right) overrides it at any time
 - Automatic indentation; Tab inserts four spaces
 - Find & replace with wrap-around
 - Unsaved-change detection with save/discard/cancel prompts
@@ -24,6 +26,7 @@ documents, line numbers and basic syntax highlighting.
 
 - Python 3.10+
 - PySide6 6.x
+- Pygments 2.x (syntax highlighting)
 - A Linux desktop session (X11 or Wayland)
 
 ## Installation
@@ -33,7 +36,7 @@ documents, line numbers and basic syntax highlighting.
 ```bash
 cd stellar-text
 uv venv .venv
-uv pip install --python .venv/bin/python PySide6
+uv pip install --python .venv/bin/python PySide6 Pygments
 ```
 
 ### Option B: pip + venv
@@ -41,13 +44,13 @@ uv pip install --python .venv/bin/python PySide6
 ```bash
 cd stellar-text
 python3 -m venv .venv
-.venv/bin/pip install PySide6
+.venv/bin/pip install PySide6 Pygments
 ```
 
 If PySide6 is not yet installed system-wide and you prefer a global install:
 
 ```bash
-python3 -m pip install --user PySide6
+python3 -m pip install --user PySide6 Pygments
 ```
 
 ## Launch
@@ -109,7 +112,7 @@ Stellar Text keeps your work the way Sublime Text does:
   `~/.local/share/stellar-text/session.json` shortly after you stop typing,
   and again when the window closes.
 - On the next launch the session is restored: tabs, contents, dirty
-  markers, caret positions and the active tab.
+  markers, caret positions, syntax language and the active tab.
 - Quitting (Ctrl+Q or the window close button) never asks to discard
   changes — they are persisted, not lost.
 - Clean buffers are reloaded from disk on restore, so external edits are
@@ -119,6 +122,22 @@ Stellar Text keeps your work the way Sublime Text does:
 
 The session file location can be overridden with the `STELLAR_SESSION_FILE`
 environment variable.
+
+## Syntax highlighting
+
+Highlighting is powered by [Pygments](https://pygments.org) and uses a
+Sublime-inspired One Dark colour scheme.
+
+- **Automatic:** opening a file enables the language that matches its
+  extension (`.py` → Python, `.json` → JSON, `Dockerfile` → Dockerfile, …).
+  Unknown extensions and new untitled buffers start as Plain Text.
+- **Manual:** the language selector in the bottom-right corner of the status
+  bar lists 50+ languages; picking one re-highlights the document
+  immediately. The choice is remembered per tab and survives restarts.
+- Languages outside the curated list are still supported: when a file's
+  detected language is not in the list, it is added to the selector on the
+  fly (e.g. `.coffee` → CoffeeScript).
+- Documents over 256 KB are left unhighlighted to keep typing responsive.
 
 ## Keyboard shortcuts
 
@@ -147,7 +166,7 @@ stellar-text/
 ├── main_window.py          # Main window, menus, tabs, file operations
 ├── editor.py               # Code editor widget (gutter, highlight line, indenting)
 ├── minimap.py              # Right-side overview ruler with draggable overlay
-├── syntax_highlighter.py   # QSyntaxHighlighter implementation
+├── syntax_highlighter.py   # Pygments-backed highlighting + language list
 ├── find_replace.py         # Find & replace dialog
 ├── session.py              # Session save/restore (Sublime-style hot exit)
 ├── icons/stellar-text.png  # Application icon
