@@ -16,6 +16,7 @@ documents, line numbers and basic syntax highlighting.
 - Unsaved-change detection with save/discard/cancel prompts
 - Status bar with current line and column
 - Configurable font size (Ctrl++ / Ctrl+-)
+- Application icon on the window, taskbar and desktop menu
 
 ## Requirements
 
@@ -67,6 +68,37 @@ If you installed PySide6 globally instead of into `.venv`, use:
 python3 main.py
 ```
 
+## Desktop integration
+
+The app icon lives at `icons/stellar-text.png`. To show it in the desktop
+menu and taskbar, install it into the hicolor icon theme and add a
+user-level `.desktop` entry (no root needed):
+
+```bash
+for s in 16 32 48 64 128 256 512; do
+  mkdir -p ~/.local/share/icons/hicolor/${s}x${s}/apps
+  magick icons/stellar-text.png -resize ${s}x${s} \
+    ~/.local/share/icons/hicolor/${s}x${s}/apps/stellar-text.png
+done
+gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor
+
+cat > ~/.local/share/applications/stellar-text.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Stellar Text
+GenericName=Text Editor
+Comment=Lightweight dark-themed text editor
+Exec=$PWD/stellar-text
+Icon=stellar-text
+Terminal=false
+Categories=TextEditor;Utility;
+StartupWMClass=stellar-text
+EOF
+```
+
+The app also sets its window icon and `desktopFileName` at startup, so the
+taskbar and alt-tab entries pick up both the icon and the correct grouping.
+
 ## Keyboard shortcuts
 
 | Shortcut        | Action               |
@@ -96,5 +128,6 @@ stellar-text/
 ├── minimap.py              # Right-side overview ruler with draggable overlay
 ├── syntax_highlighter.py   # QSyntaxHighlighter implementation
 ├── find_replace.py         # Find & replace dialog
+├── icons/stellar-text.png  # Application icon
 └── README.md
 ```
