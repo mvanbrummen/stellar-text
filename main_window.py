@@ -3,17 +3,19 @@
 import os
 
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QFileDialog, QLabel, QMainWindow, QMessageBox,
-                               QTabWidget)
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
+                               QMessageBox, QStackedWidget, QTabBar,
+                               QVBoxLayout, QWidget)
 
 from editor import CodeEditor
 from find_replace import FindReplaceDialog
+from minimap import MinimapWidget
 from syntax_highlighter import StellarSyntaxHighlighter
 
 APP_NAME = "Stellar Text"
 
 STYLESHEET = """
-QMainWindow, QTabWidget::pane {
+QMainWindow, QStackedWidget {
     background: #1e2127;
 }
 QTabBar {
@@ -90,14 +92,33 @@ class MainWindow(QMainWindow):
         self.resize(1000, 700)
         self.setStyleSheet(STYLESHEET)
 
-        self.tabs = QTabWidget()
+        # Tab bar spans the full width at the top; below it sits the page
+        # area with the minimap (overview ruler) on the right, like
+        # Sublime Text.
+        self.tabs = QTabBar()
+        self.tabs.setExpanding(False)
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
         self.tabs.setDocumentMode(True)
         self.tabs.setUsesScrollButtons(True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self._tab_changed)
-        self.setCentralWidget(self.tabs)
+
+        self._pages = QStackedWidget()
+
+        self._minimap = MinimapWidget()
+        central = QWidget()
+        vbox = QVBoxLayout(central)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(0)
+        vbox.addWidget(self.tabs)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(self._pages, 1)
+        row.addWidget(self._minimap)
+        vbox.addLayout(row)
+        self.setCentralWidget(central)
 
         self._find_dialog = FindReplaceDialog(self)
 
@@ -177,7 +198,7 @@ class MainWindow(QMainWindow):
     # -- Editor helpers ------------------------------------------------------
 
     def _current_editor(self):
-        return self.tabs.currentWidget()
+        return self._pages.currentWidget()
 
     def _call_editor(self, method_name: str):
         editor = self._current_editor()
@@ -195,13 +216,17 @@ class MainWindow(QMainWindow):
         editor.document().modificationChanged.connect(self._update_title)
 
         name = os.path.basename(path) if path else "Untitled"
-        self.tabs.addTab(editor, name)
-        self.tabs.setCurrentWidget(editor)
+        index = self._pages.addWidget(editor)
+        self.tabs.addTab(name)
+        self.tabs.setCurrentIndex(index)
         return editor
 
     def _tab_changed(self, _index):
+        # Keep the page stack in sync with the tab bar, then refresh UI.
+        self._pages.setCurrentIndex(_index)
         self._update_title()
         self._update_status_bar()
+        self._minimap.set_editor(self._current_editor())
         # Keep an open find/replace bar bound to the newly focused editor.
         if self._find_dialog.isVisible():
             editor = self._current_editor()
@@ -282,7 +307,8 @@ class MainWindow(QMainWindow):
         if not path:
             return
         editor.file_path = path
-        self.tabs.setTabText(self.tabs.indexOf(editor), os.path.basename(path))
+        self.tabs.setTabText(self._pages.indexOf(editor),
+                             os.path.basename(path))
         self._write_file(editor)
 
     def _write_file(self, editor: CodeEditor):
@@ -307,13 +333,19 @@ class MainWindow(QMainWindow):
             self.close_tab(index)
 
     def close_tab(self, index: int):
-        editor = self.tabs.widget(index)
+        editor = self._pages.widget(index)
         if editor is None:
             return
         if not self._confirm_discard(editor):
             return
         self.tabs.removeTab(index)
+        self._pages.removeWidget(editor)
         editor.deleteLater()
+        # removeTab() may have fired currentChanged() while the page stack
+        # was still out of sync, so re-sync both widgets afterwards.
+        new_index = self.tabs.currentIndex()
+        self._pages.setCurrentIndex(new_index)
+        self._tab_changed(new_index)
 
     def _confirm_discard(self, editor: CodeEditor) -> bool:
         if not editor.document().isModified():
@@ -328,7 +360,7 @@ class MainWindow(QMainWindow):
             | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save)
         if answer == QMessageBox.StandardButton.Save:
-            self.tabs.setCurrentWidget(editor)
+            self._pages.setCurrentWidget(editor)
             self.save_file()
             # If the save was cancelled or failed, treat as not confirmed.
             return not editor.document().isModified()
@@ -337,8 +369,8 @@ class MainWindow(QMainWindow):
         return False
 
     def closeEvent(self, event):
-        for index in range(self.tabs.count()):
-            editor = self.tabs.widget(index)
+        for index in range(self._pages.count()):
+            editor = self._pages.widget(index)
             if not self._confirm_discard(editor):
                 event.ignore()
                 return

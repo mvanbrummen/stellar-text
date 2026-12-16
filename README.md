@@ -7,6 +7,8 @@ documents, line numbers and basic syntax highlighting.
 ## Features
 
 - Tabbed editing with multiple open documents
+- Minimap (overview ruler) on the right: drag the overlay to scroll or
+  click elsewhere to jump
 - Line numbers, current-line highlighting and a monospaced programming font
 - Basic syntax highlighting (comments, strings, keywords, numbers)
 - Automatic indentation; Tab inserts four spaces
@@ -91,6 +93,7 @@ stellar-text/
 ├── main.py                 # Application entry point
 ├── main_window.py          # Main window, menus, tabs, file operations
 ├── editor.py               # Code editor widget (gutter, highlight line, indenting)
+├── minimap.py              # Right-side overview ruler with draggable overlay
 ├── syntax_highlighter.py   # QSyntaxHighlighter implementation
 ├── find_replace.py         # Find & replace dialog
 └── README.md
