@@ -16,8 +16,10 @@ EDITOR_BG = QColor("#1e2127")
 EDITOR_FG = QColor("#f8f8f2")
 SELECTION_BG = QColor("#3e4451")
 CURRENT_LINE_BG = QColor("#262b34")
-GUTTER_BG = QColor("#1e2127")
-GUTTER_FG = QColor("#4b5263")
+# The gutter is a lighter panel (same tone as the minimap's viewport
+# square) so it reads as clearly demarcated from the editing area.
+GUTTER_BG = QColor("#303339")
+GUTTER_FG = QColor("#8a919e")
 GUTTER_CURRENT_FG = QColor("#a6accd")
 
 TAB_WIDTH_SPACES = 4
