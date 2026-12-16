@@ -2,6 +2,7 @@
 
 import os
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QStackedWidget, QTabBar,
@@ -10,6 +11,7 @@ from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow,
 from editor import CodeEditor
 from find_replace import FindReplaceDialog
 from minimap import MinimapWidget
+from session import SessionStore
 from syntax_highlighter import StellarSyntaxHighlighter
 
 APP_NAME = "Stellar Text"
@@ -84,6 +86,19 @@ QPushButton:pressed {
 """
 
 
+def _read_text_file(path: str):
+    """Read a text file as utf-8 (latin-1 fallback); None on failure."""
+    for encoding in ("utf-8", "latin-1"):
+        try:
+            with open(path, "r", encoding=encoding) as f:
+                return f.read()
+        except UnicodeDecodeError:
+            continue
+        except OSError:
+            return None
+    return None
+
+
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -128,8 +143,19 @@ class MainWindow(QMainWindow):
         self._create_actions()
         self._create_menus()
 
-        # Start with a single empty document, like most editors.
-        self.new_file()
+        # Sublime-style session persistence: open tabs (including unsaved
+        # buffers) are saved to disk periodically and on exit, then restored
+        # on the next launch. Quitting never prompts to discard changes.
+        self._session = SessionStore()
+        self._session_timer = QTimer(self)
+        self._session_timer.setSingleShot(True)
+        self._session_timer.setInterval(1500)
+        self._session_timer.timeout.connect(self._save_session_now)
+        self.tabs.currentChanged.connect(self._schedule_session_save)
+
+        if not self.restore_session():
+            # No saved session: start with a single empty document.
+            self.new_file()
 
     # -- Menu / actions ------------------------------------------------------
 
@@ -205,7 +231,8 @@ class MainWindow(QMainWindow):
         if editor is not None:
             getattr(editor, method_name)()
 
-    def _add_editor(self, content: str = "", path: str = None) -> CodeEditor:
+    def _add_editor(self, content: str = "", path: str = None,
+                    title: str = None) -> CodeEditor:
         editor = CodeEditor()
         editor.setPlainText(content)
         editor.document().setModified(False)
@@ -214,12 +241,22 @@ class MainWindow(QMainWindow):
 
         editor.cursorPositionChanged.connect(self._update_status_bar)
         editor.document().modificationChanged.connect(self._update_title)
+        editor.document().contentsChanged.connect(
+            self._schedule_session_save)
 
-        name = os.path.basename(path) if path else "Untitled"
+        if title is None:
+            title = os.path.basename(path) if path else self._next_untitled_name()
         index = self._pages.addWidget(editor)
-        self.tabs.addTab(name)
+        self.tabs.addTab(title)
         self.tabs.setCurrentIndex(index)
         return editor
+
+    def _next_untitled_name(self) -> str:
+        used = {self.tabs.tabText(i) for i in range(self.tabs.count())}
+        number = 1
+        while f"Untitled-{number}" in used:
+            number += 1
+        return f"Untitled-{number}"
 
     def _tab_changed(self, _index):
         # Keep the page stack in sync with the tab bar, then refresh UI.
@@ -271,18 +308,9 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Open File",
                                  f"“{path}” is a directory, not a file.")
             return
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                content = f.read()
-        except UnicodeDecodeError:
-            try:
-                with open(path, "r", encoding="latin-1") as f:
-                    content = f.read()
-            except OSError as exc:
-                self._file_error(path, exc)
-                return
-        except OSError as exc:
-            self._file_error(path, exc)
+        content = _read_text_file(path)
+        if content is None:
+            self._file_error(path, OSError(f"could not read “{path}”"))
             return
         self._add_editor(content, path)
 
@@ -320,6 +348,7 @@ class MainWindow(QMainWindow):
             return
         editor.document().setModified(False)
         self._update_title()
+        self._schedule_session_save()
 
     def _file_error(self, path: str, exc: OSError):
         QMessageBox.critical(self, "File Error",
@@ -346,6 +375,8 @@ class MainWindow(QMainWindow):
         new_index = self.tabs.currentIndex()
         self._pages.setCurrentIndex(new_index)
         self._tab_changed(new_index)
+        # The closed tab must not come back on the next launch.
+        self._schedule_session_save()
 
     def _confirm_discard(self, editor: CodeEditor) -> bool:
         if not editor.document().isModified():
@@ -369,12 +400,88 @@ class MainWindow(QMainWindow):
         return False
 
     def closeEvent(self, event):
+        # Sublime-style: quitting never prompts to discard changes. All open
+        # buffers (saved or not) are persisted to the session file and
+        # restored on the next launch.
+        self._save_session_now()
+        event.accept()
+
+    # -- Session persistence -------------------------------------------------
+
+    def _schedule_session_save(self):
+        # Coalesce bursts of edits into a single write shortly after the
+        # user stops typing; closeEvent() always saves immediately.
+        self._session_timer.start()
+
+    def _save_session_now(self):
+        self._session.save(self._session_state())
+
+    def _session_state(self) -> dict:
+        """Snapshot every open tab: file, content, dirty flag and cursor."""
+        tabs = []
         for index in range(self._pages.count()):
             editor = self._pages.widget(index)
-            if not self._confirm_discard(editor):
-                event.ignore()
-                return
-        event.accept()
+            cursor = editor.textCursor()
+            tabs.append({
+                "path": editor.file_path,
+                # Untitled tabs keep their generated name across restarts.
+                "title": None if editor.file_path
+                else self.tabs.tabText(index),
+                "content": editor.toPlainText(),
+                "modified": editor.document().isModified(),
+                "cursor": [cursor.blockNumber(), cursor.columnNumber()],
+            })
+        return {"tabs": tabs, "active": max(self.tabs.currentIndex(), 0)}
+
+    def restore_session(self) -> bool:
+        """Rebuild the tabs from the saved session. Returns False when no
+        session file exists (or it is unreadable), so the caller can start
+        fresh instead."""
+        state = self._session.load()
+        if state is None:
+            return False
+        for entry in state.get("tabs", []):
+            if not isinstance(entry, dict):
+                continue
+            try:
+                self._restore_tab(entry)
+            except Exception:
+                # A malformed entry must never break startup.
+                continue
+        active = state.get("active", 0)
+        if isinstance(active, int) and 0 <= active < self.tabs.count():
+            self.tabs.setCurrentIndex(active)
+        return True
+
+    def _restore_tab(self, entry: dict) -> CodeEditor:
+        path = entry.get("path")
+        modified = bool(entry.get("modified"))
+        content = entry.get("content")
+        if not isinstance(content, str):
+            content = ""
+        if path:
+            disk_content = _read_text_file(path)
+            if disk_content is not None and not modified:
+                # Clean buffer: the file on disk is the source of truth.
+                content = disk_content
+            else:
+                # Dirty buffer — or the file vanished since the last save:
+                # the session copy wins so no work is ever lost.
+                modified = True
+        title = None if path else entry.get("title")
+        editor = self._add_editor(content, path, title=title)
+        editor.document().setModified(modified)
+
+        # Restore the caret position saved with the buffer.
+        line, col = entry.get("cursor") or [0, 0]
+        if isinstance(line, int) and isinstance(col, int):
+            cursor = editor.textCursor()
+            block = editor.document().findBlockByNumber(max(line, 0))
+            if block.isValid():
+                cursor.setPosition(
+                    block.position() + max(min(col, block.length()), 0))
+                editor.setTextCursor(cursor)
+        return editor
 
     # -- View ----------------------------------------------------------------
 

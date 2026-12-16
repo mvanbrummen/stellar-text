@@ -17,6 +17,8 @@ documents, line numbers and basic syntax highlighting.
 - Status bar with current line and column
 - Configurable font size (Ctrl++ / Ctrl+-)
 - Application icon on the window, taskbar and desktop menu
+- Sublime-style session persistence: unsaved work survives restarts and
+  quitting never prompts to discard changes
 
 ## Requirements
 
@@ -99,6 +101,25 @@ EOF
 The app also sets its window icon and `desktopFileName` at startup, so the
 taskbar and alt-tab entries pick up both the icon and the correct grouping.
 
+## Session persistence
+
+Stellar Text keeps your work the way Sublime Text does:
+
+- All open tabs — saved files and unsaved buffers alike — are written to
+  `~/.local/share/stellar-text/session.json` shortly after you stop typing,
+  and again when the window closes.
+- On the next launch the session is restored: tabs, contents, dirty
+  markers, caret positions and the active tab.
+- Quitting (Ctrl+Q or the window close button) never asks to discard
+  changes — they are persisted, not lost.
+- Clean buffers are reloaded from disk on restore, so external edits are
+  picked up; dirty buffers keep their session copy so no work is ever lost.
+- Closing a single tab (Ctrl+W) still asks before discarding unsaved
+  changes — only quitting the app is prompt-free.
+
+The session file location can be overridden with the `STELLAR_SESSION_FILE`
+environment variable.
+
 ## Keyboard shortcuts
 
 | Shortcut        | Action               |
@@ -128,6 +149,7 @@ stellar-text/
 ├── minimap.py              # Right-side overview ruler with draggable overlay
 ├── syntax_highlighter.py   # QSyntaxHighlighter implementation
 ├── find_replace.py         # Find & replace dialog
+├── session.py              # Session save/restore (Sublime-style hot exit)
 ├── icons/stellar-text.png  # Application icon
 └── README.md
 ```
