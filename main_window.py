@@ -384,7 +384,9 @@ class MainWindow(QMainWindow):
         if content is None:
             self._file_error(path, OSError(f"could not read “{path}”"))
             return
-        self._add_editor(content, path)
+        editor = self._add_editor(content, path)
+        # The gutter's modified-line marks compare against what is on disk.
+        editor.set_baseline_text(content)
 
     def save_file(self):
         editor = self._current_editor()
@@ -419,6 +421,8 @@ class MainWindow(QMainWindow):
             self._file_error(editor.file_path, exc)
             return
         editor.document().setModified(False)
+        # The saved text is the new baseline: the modified-line marks clear.
+        editor.set_baseline_text(editor.toPlainText())
         self._update_title()
         self._schedule_session_save()
 
@@ -532,6 +536,7 @@ class MainWindow(QMainWindow):
         content = entry.get("content")
         if not isinstance(content, str):
             content = ""
+        disk_content = None
         if path:
             disk_content = _read_text_file(path)
             if disk_content is not None and not modified:
@@ -544,6 +549,9 @@ class MainWindow(QMainWindow):
         title = None if path else entry.get("title")
         editor = self._add_editor(content, path, title=title)
         editor.document().setModified(modified)
+        # The gutter's modified-line marks compare the buffer against the
+        # file on disk (if it still exists); unsaved buffers get no marks.
+        editor.set_baseline_text(disk_content)
 
         # A language explicitly saved with the buffer wins over re-detection
         # from the path; session files from older versions lack the field and

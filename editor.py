@@ -1,13 +1,15 @@
 """Code editor widget for Stellar Text.
 
 Provides a QPlainTextEdit with a custom line-number gutter, current-line
-highlighting, automatic indentation, Tab-inserts-spaces behaviour and
-Pygments-backed syntax highlighting (see syntax_highlighter.py).
+highlighting, Sublime-style modified-line marks, automatic indentation,
+Tab-inserts-spaces behaviour and Pygments-backed syntax highlighting (see
+syntax_highlighter.py).
 """
 
+import difflib
 import re
 
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QRect, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF,
                            QPainter, QPalette, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
@@ -24,10 +26,20 @@ CURRENT_LINE_BG = QColor("#262b34")
 GUTTER_BG = QColor("#303339")
 GUTTER_FG = QColor("#8a919e")
 GUTTER_CURRENT_FG = QColor("#a6accd")
+# Sublime-style modified-line mark: lines that differ from the version on
+# disk are flagged with a thin orange bar on the right edge of the gutter.
+MODIFIED_LINE_COLOR = QColor("#e5934a")
+MODIFIED_LINE_WIDTH = 3
 
 TAB_WIDTH_SPACES = 4
 MIN_FONT_SIZE = 6
 MAX_FONT_SIZE = 32
+# The buffer is diffed against its on-disk baseline this long after the last
+# edit, so bursts of typing cost one diff instead of one per keystroke.
+DIFF_DEBOUNCE_MS = 250
+# Documents larger than this are not diffed: showing no marks beats a
+# stalled UI in huge files (cf. MAX_HIGHLIGHT_CHARS in syntax_highlighter).
+MAX_DIFF_CHARS = 256 * 1024
 
 _INDENT_RE = re.compile(r"[ \t]*")
 
@@ -93,6 +105,21 @@ class CodeEditor(QPlainTextEdit):
         # is opened; the status-bar selector can override it at any time.
         self._highlighter = StellarSyntaxHighlighter(self.document())
 
+        # Modified-line marks ------------------------------------------------
+        # Lines that differ from the version on disk get a thin orange bar
+        # on the right edge of the gutter (Sublime-style).  The baseline is
+        # the text the buffer was loaded from or last saved as; unsaved
+        # buffers have no baseline and therefore never show marks.  The diff
+        # runs a moment after editing stops, so bursts of edits cost one
+        # pass instead of one per keystroke.
+        self._baseline_text = None
+        self._modified_lines = set()
+        self._diff_timer = QTimer(self)
+        self._diff_timer.setSingleShot(True)
+        self._diff_timer.setInterval(DIFF_DEBOUNCE_MS)
+        self._diff_timer.timeout.connect(self._recompute_modified_lines)
+        self.document().contentsChanged.connect(self._schedule_diff)
+
     # -- Public API ---------------------------------------------------------
 
     @property
@@ -109,6 +136,17 @@ class CodeEditor(QPlainTextEdit):
         ``name`` is a Pygments alias (e.g. ``"python"``) or lexer name;
         unknown names fall back to plain text.  Re-highlights immediately."""
         self._highlighter.set_language(name)
+
+    def set_baseline_text(self, text):
+        """Set the on-disk baseline the modified-line marks compare against.
+
+        ``None`` (unsaved buffers, or a file that no longer exists) disables
+        the marks entirely.  The main window calls this when a file is
+        opened, after a successful save and when a session is restored.
+        The marks update immediately: a baseline change is a deliberate
+        action, not a burst of typing, so there is nothing to debounce."""
+        self._baseline_text = text
+        self._recompute_modified_lines()
 
     def increase_font_size(self):
         self._set_font_size(self.font().pointSize() + 1)
@@ -142,6 +180,13 @@ class CodeEditor(QPlainTextEdit):
                     6, top, self._line_number_area.width() - 12, font_height,
                     Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                     str(number + 1))
+                if number in self._modified_lines:
+                    # Modified-line mark: a thin orange bar flush with the
+                    # right edge of the gutter, spanning the line's height.
+                    painter.fillRect(
+                        self._line_number_area.width() - MODIFIED_LINE_WIDTH,
+                        top, MODIFIED_LINE_WIDTH, bottom - top,
+                        MODIFIED_LINE_COLOR)
             block = block.next()
             top = bottom
             bottom = top + round(self.blockBoundingRect(block).height())
@@ -172,6 +217,36 @@ class CodeEditor(QPlainTextEdit):
             self._line_number_area.scroll(0, dy)
         self._line_number_area.update(
             0, rect.y(), self._line_number_area.width(), rect.height())
+
+    def _schedule_diff(self):
+        # Restart the debounce timer: the diff runs once editing stops, not
+        # on every keystroke.
+        self._diff_timer.start()
+
+    def _recompute_modified_lines(self):
+        """Recompute which block numbers differ from the baseline text.
+
+        Runs from the debounce timer (after edits) and whenever the main
+        window points the editor at a new baseline (open, save, restore).
+        Lines that were inserted or replaced are marked; lines merely
+        shifted by a deletion above them are not, and unsaved buffers (no
+        baseline) never show marks."""
+        modified = set()
+        baseline = self._baseline_text
+        if self.file_path is not None and baseline is not None:
+            current = self.toPlainText()
+            if (len(current) <= MAX_DIFF_CHARS
+                    and len(baseline) <= MAX_DIFF_CHARS):
+                matcher = difflib.SequenceMatcher(
+                    a=baseline.splitlines(), b=current.splitlines(),
+                    autojunk=False)
+                for tag, _a1, _a2, b1, b2 in matcher.get_opcodes():
+                    if tag != "equal":
+                        # A pure deletion (b1 == b2) has nothing in the
+                        # current document to mark.
+                        modified.update(range(b1, b2))
+        self._modified_lines = modified
+        self._line_number_area.update()
 
     def _cursor_moved(self):
         self._update_current_line_highlight()

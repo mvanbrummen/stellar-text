@@ -10,6 +10,9 @@ documents, line numbers and Sublime-style syntax highlighting.
 - Minimap (overview ruler) on the right: drag the overlay to scroll or
   click elsewhere to jump
 - Line numbers, current-line highlighting and a monospaced programming font
+- Sublime-style modified-line marks: lines changed since the last save are
+  flagged with a vertical orange bar in the gutter; marks clear on save and
+  never appear in unsaved buffers
 - Sublime-style syntax highlighting in a One Dark colour scheme, powered by
   Pygments: the file extension picks the language automatically, and the
   status-bar selector (bottom-right) overrides it at any time
