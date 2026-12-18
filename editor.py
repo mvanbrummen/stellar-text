@@ -139,8 +139,8 @@ class CodeEditor(QPlainTextEdit):
                 painter.setPen(GUTTER_CURRENT_FG if number == current_line
                                else GUTTER_FG)
                 painter.drawText(
-                    0, top, self._line_number_area.width() - 6, font_height,
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    6, top, self._line_number_area.width() - 12, font_height,
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                     str(number + 1))
             block = block.next()
             top = bottom
