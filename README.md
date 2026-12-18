@@ -76,6 +76,25 @@ If you installed PySide6 globally instead of into `.venv`, use:
 python3 main.py
 ```
 
+## Tests
+
+The test suite runs headless with pytest:
+
+```bash
+.venv/bin/python -m pytest
+```
+
+Qt runs on the offscreen platform (no display needed) and each test uses an
+isolated session file, so your real
+`~/.local/share/stellar-text/session.json` is never touched. A handful of
+tests are marked as known-issue TODOs (`pytest -rx` lists them with notes).
+
+Install pytest into the venv with:
+
+```bash
+uv pip install --python .venv/bin/python pytest
+```
+
 ## Desktop integration
 
 The app icon lives at `icons/stellar-text.png`. To show it in the desktop
@@ -172,6 +191,7 @@ stellar-text/
 ├── syntax_highlighter.py   # Pygments-backed highlighting + language list
 ├── find_replace.py         # Find & replace dialog
 ├── session.py              # Session save/restore (Sublime-style hot exit)
+├── tests/                  # pytest suite (offscreen Qt)
 ├── icons/stellar-text.png  # Application icon
 └── README.md
 ```
