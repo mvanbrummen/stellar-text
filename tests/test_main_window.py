@@ -10,6 +10,7 @@ sync with the tab bar.
 import json
 
 import pytest
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QLabel, QMessageBox
 
 from session import SessionStore
@@ -318,3 +319,78 @@ def test_about_dialog_shows_the_app_version(window):
     texts = " ".join(label.text() for label in dialog.findChildren(QLabel))
     assert APP_VERSION in texts
     assert APP_VERSION in dialog.windowTitle()
+
+
+# -- Edit → Uppercase / Lowercase -------------------------------------------
+
+def _select(editor, start: int, end: int):
+    """Select [start, end) in the editor and park the cursor there."""
+    cursor = editor.textCursor()
+    cursor.setPosition(start)
+    cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+    editor.setTextCursor(cursor)
+
+
+def test_edit_menu_has_case_actions(window):
+    edit_menus = [a.menu() for a in window.menuBar().actions()
+                  if a.menu() is not None and a.menu().title() == "&Edit"]
+    assert len(edit_menus) == 1
+    texts = [action.text() for action in edit_menus[0].actions()]
+    assert "Uppercase" in texts
+    assert "Lowercase" in texts
+
+
+def test_case_conversion_transforms_the_selection(window):
+    editor = window._current_editor()
+    editor.setPlainText("hello World\n")
+
+    _select(editor, 0, 5)  # "hello"
+    editor.set_selection_case("upper")
+    assert editor.toPlainText() == "HELLO World\n"
+    # The converted text stays selected...
+    assert editor.textCursor().selectedText() == "HELLO"
+
+    editor.set_selection_case("lower")
+    assert editor.toPlainText() == "hello World\n"
+    assert editor.textCursor().selectedText() == "hello"
+
+
+def test_case_conversion_handles_multi_line_selections(window):
+    editor = window._current_editor()
+    editor.setPlainText("one\ntwo\n")
+
+    _select(editor, 0, 8)  # "one\ntwo\n" — paragraph breaks included
+    editor.set_selection_case("upper")
+    assert editor.toPlainText() == "ONE\nTWO\n"
+    assert editor.document().blockCount() == 3  # breaks survive the edit
+
+
+def test_case_conversion_survives_length_changes(window):
+    # ß uppercases to the two-character SS: the re-selection must follow.
+    editor = window._current_editor()
+    editor.setPlainText("straße\n")
+
+    _select(editor, 0, 6)
+    editor.set_selection_case("upper")
+    assert editor.toPlainText() == "STRASSE\n"
+    assert editor.textCursor().selectedText() == "STRASSE"
+
+
+def test_case_conversion_without_selection_is_a_noop(window):
+    editor = window._current_editor()
+    editor.setPlainText("abc\n")  # caret stays collapsed: no selection
+
+    editor.set_selection_case("upper")
+    assert editor.toPlainText() == "abc\n"
+
+
+def test_case_conversion_is_one_undo_step(window):
+    editor = window._current_editor()
+    editor.insertPlainText("hello\n")
+    _select(editor, 0, 5)
+
+    editor.set_selection_case("upper")
+    assert editor.toPlainText() == "HELLO\n"
+
+    editor.undo()
+    assert editor.toPlainText() == "hello\n"

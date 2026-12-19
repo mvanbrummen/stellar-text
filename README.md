@@ -18,6 +18,8 @@ documents, line numbers and Sublime-style syntax highlighting.
   status-bar selector (bottom-right) overrides it at any time
 - Automatic indentation; Tab inserts four spaces
 - Find & replace with wrap-around
+- Case conversion for the selection: Uppercase / Lowercase (Ctrl+Shift+U /
+  Ctrl+Shift+L), kept selected and undoable in one step
 - Unsaved-change detection with save/discard/cancel prompts (empty buffers
   close without prompting — there is nothing to lose)
 - Status bar with current line and column and the file's character encoding
@@ -179,6 +181,8 @@ Sublime-inspired One Dark colour scheme.
 | Ctrl+Q          | Quit                 |
 | Ctrl+F          | Find                 |
 | Ctrl+H          | Replace              |
+| Ctrl+Shift+U    | Uppercase selection  |
+| Ctrl+Shift+L    | Lowercase selection  |
 | Ctrl+Z          | Undo                 |
 | Ctrl+Y          | Redo                 |
 | Ctrl+X / C / V  | Cut / Copy / Paste   |

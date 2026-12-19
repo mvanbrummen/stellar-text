@@ -152,6 +152,34 @@ class CodeEditor(QPlainTextEdit):
         self._baseline_text = text
         self._recompute_modified_lines()
 
+    def set_selection_case(self, case: str):
+        """Convert the selected text to upper or lower case.
+
+        ``case`` is ``"upper"`` or ``"lower"``; any other value — and an
+        empty selection — is a no-op.  The converted text stays selected,
+        and the whole conversion is a single undo step."""
+        if case not in ("upper", "lower"):
+            return
+        cursor = self.textCursor()
+        if not cursor.hasSelection():
+            return
+        start = cursor.selectionStart()
+        text = cursor.selectedText()
+        converted = text.upper() if case == "upper" else text.lower()
+        if converted == text:
+            return
+        cursor.beginEditBlock()
+        cursor.removeSelectedText()
+        cursor.insertText(converted)
+        cursor.endEditBlock()
+        # Keep the converted text selected.  Character offsets stay valid
+        # even when the conversion changes the text's length (e.g. ß → SS).
+        # textCursor() is a detached copy, so commit it back to the widget.
+        cursor.setPosition(start)
+        cursor.setPosition(start + len(converted),
+                           QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(cursor)
+
     def increase_font_size(self):
         self._set_font_size(self.font().pointSize() + 1)
 
