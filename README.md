@@ -178,6 +178,15 @@ Notes:
 - The bundled versions are pinned at the top of `scripts/build-appimage.sh`
   (PySide6 6.12.1, Pygments 2.21.0); bump them in step with the dev venv.
 
+### Installing the AppImage
+
+`make install-appimage` (after `make appimage`) installs it for the current
+user: it copies the AppImage to `~/.local/bin/stellar-text.AppImage`,
+installs the icons and writes a menu entry, so it shows up in the application
+launcher — no root needed. `make uninstall-appimage` removes the AppImage and
+the menu entry again. Note that `make desktop` (source-tree install) and
+`make install-appimage` share the same menu entry — whichever ran last wins.
+
 ## Session persistence
 
 Stellar Text keeps your work the way Sublime Text does:

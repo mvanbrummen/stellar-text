@@ -68,6 +68,10 @@ the bundled interpreter first. Notes:
   PySide6-Essentials, not the full PySide6 (skips WebEngine/addons).
 - `main.py`/`main_window.py` resolve `icons/` relative to themselves — the
   bundle copies the whole source tree + `icons/` together; don't split them.
+- `make install-appimage` / `make uninstall-appimage` install/remove the
+  built AppImage per-user (`~/.local/bin` + menu entry); it shares the menu
+  entry with `make desktop`, and the icon loop lives in the Makefile's
+  `_icons` helper used by both.
 
 ## Layout
 
