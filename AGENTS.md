@@ -7,8 +7,9 @@ Guidance for AI agents working in this repository.
 Stellar Text is a lightweight, dark-themed Linux text editor in the style of
 Sublime Text. Python 3 + PySide6 (Qt for Python) with Pygments for syntax
 highlighting. There is no packaging or install step for development — it is
-run straight from this directory. An optional self-contained AppImage build
-lives in `scripts/build-appimage.sh` (see Packaging below).
+run straight from this directory. Optional self-contained builds live in
+`scripts/build-appimage.sh` (Linux) and `scripts/build-macos.sh` (macOS; see
+Packaging below).
 
 ## Running and verifying
 
@@ -73,6 +74,26 @@ the bundled interpreter first. Notes:
   entry with `make desktop`, and the icon loop lives in the Makefile's
   `_icons` helper used by both.
 
+`make macos` runs `scripts/build-macos.sh` (**must run on macOS**), which
+builds `dist/stellar-text-<version>-<arch>.app` from the same ingredients:
+bundled python-build-standalone CPython (per-architecture tarball, same
+release tag) + PySide6-Essentials + Pygments + app source, wrapped in a
+`Contents/` layout with an `Info.plist` and an `.icns` generated via
+`sips`/`iconutil`. Notes:
+
+- Current macOS refuses to launch a bundle whose `CFBundleExecutable` is a
+  shell script (LaunchServices error -10669), so the launcher is a compiled
+  stub (`scripts/macos-launcher.c`, needs `cc` / Xcode Command Line Tools)
+  that execs the bundled interpreter on `main.py`. Do not replace it with a
+  script.
+- The bundle is ad-hoc `codesign`ed for local testing — distribution needs
+  Developer ID signing + notarization.
+- The PySide6-Essentials macOS wheels are universal2 but target macOS 14+;
+  the script writes that into `LSMinimumSystemVersion`.
+- Downloads (the CPython tarball) are cached in `build/cache/`, shared with
+  the AppImage build; `make clean` removes them. `--with-tests` runs the
+  pytest suite against the bundled interpreter, like the AppImage script.
+
 ## Layout
 
 Flat layout, one module per concern, no package structure. Imports are
@@ -93,8 +114,10 @@ root on `pythonpath` so plain top-level imports work in tests too.
 | `session.py` | Session save/restore (Sublime-style hot exit) |
 | `version.py` | App version (single source of truth, shown in the About dialog) |
 | `tests/` | pytest suite (offscreen Qt): editor marks, sessions, MainWindow, highlighting |
-| `Makefile` | Developer tasks: venv, run, test, check, appimage, desktop, clean |
+| `Makefile` | Developer tasks: venv, run, test, check, appimage, macos, desktop, clean |
 | `scripts/build-appimage.sh` | AppImage builder: bundled CPython + PySide6-Essentials + app source |
+| `scripts/build-macos.sh` | macOS .app builder: same ingredients in a `Contents/` layout |
+| `scripts/macos-launcher.c` | Compiled `CFBundleExecutable` stub for the macOS bundle (see below) |
 
 ## Code conventions
 

@@ -5,8 +5,9 @@
 #   make test       run the pytest suite headless (needs: make venv)
 #   make check      byte-compile every module + run the test suite
 #   make appimage   build dist/stellar-text-<version>-x86_64.AppImage
+#   make macos      build dist/stellar-text-<version>-<arch>.app (run on macOS)
 #   make desktop    install the icon + .desktop entry into ~/.local
-#   make clean      remove build/ and dist/ (AppImage downloads included)
+#   make clean      remove build/ and dist/ (packaging downloads included)
 
 PYTHON  := .venv/bin/python
 PYFILES := main.py main_window.py editor.py minimap.py syntax_highlighter.py \
@@ -15,7 +16,7 @@ APPIMAGE_BIN  := $(HOME)/.local/bin/stellar-text.AppImage
 DESKTOP_ENTRY := $(HOME)/.local/share/applications/stellar-text.desktop
 
 .DEFAULT_GOAL := help
-.PHONY: help venv run test check appimage desktop install-appimage \
+.PHONY: help venv run test check appimage macos desktop install-appimage \
         uninstall-appimage _icons clean
 
 help:
@@ -26,6 +27,7 @@ help:
 	@echo "  make test                 run the pytest suite headless (needs: make venv)"
 	@echo "  make check                byte-compile every module + run the test suite"
 	@echo "  make appimage             build dist/stellar-text-<version>-x86_64.AppImage"
+	@echo "  make macos                build the macOS .app bundle (run on macOS)"
 	@echo "  make install-appimage     install the AppImage for this user (~/.local/bin + menu entry)"
 	@echo "  make uninstall-appimage   remove the installed AppImage + menu entry"
 	@echo "  make desktop              install the icon + .desktop entry for the source tree"
@@ -57,6 +59,10 @@ check:
 
 appimage:
 	bash scripts/build-appimage.sh
+
+# Build the macOS .app bundle. Must run on a Mac — see scripts/build-macos.sh.
+macos:
+	bash scripts/build-macos.sh
 
 desktop: _icons
 	@mkdir -p ~/.local/share/applications

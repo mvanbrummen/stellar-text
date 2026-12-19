@@ -146,7 +146,9 @@ taskbar and alt-tab entries pick up both the icon and the correct grouping.
 a `.desktop` entry into `~/.local/share/applications` pointing at the
 bundled `stellar-text` launcher).
 
-## Packaging (AppImage)
+## Packaging
+
+### AppImage (Linux)
 
 `make appimage` (or `scripts/build-appimage.sh` directly) builds a
 self-contained x86_64 AppImage:
@@ -186,6 +188,42 @@ installs the icons and writes a menu entry, so it shows up in the application
 launcher — no root needed. `make uninstall-appimage` removes the AppImage and
 the menu entry again. Note that `make desktop` (source-tree install) and
 `make install-appimage` share the same menu entry — whichever ran last wins.
+
+### macOS (.app)
+
+`make macos` (run **on a Mac**; `scripts/build-macos.sh` directly works too)
+builds a self-contained `.app` bundle:
+
+```bash
+make macos
+open "dist/stellar-text-0.1.0-arm64.app"   # or double-click it in Finder
+```
+
+The bundle gets the same ingredients as the AppImage: a relocatable CPython
+(python-build-standalone), PySide6-Essentials and Pygments installed with
+pip, plus the app source and icons — the target machine needs no Python or
+Qt at all.
+
+Notes:
+
+- The bundled interpreter matches your Mac's architecture (arm64 on Apple
+  Silicon, x86_64 on Intel); the PySide6-Essentials wheel itself is
+  universal2. The pinned wheels target **macOS 14 or newer**.
+- Downloads are cached in `build/cache/`, shared with the AppImage build;
+  `make clean` removes them.
+- Current macOS refuses to launch a bundle whose main executable is a shell
+  script, so the bundle's `CFBundleExecutable` is a tiny compiled stub
+  (`scripts/macos-launcher.c`, built with `cc` — Xcode Command Line Tools
+  required) that execs the bundled interpreter.
+- The bundle is **ad-hoc signed** so Apple Silicon will run it. That is for
+  local testing only: for distribution, sign with a Developer ID certificate
+  and notarize.
+- `scripts/build-macos.sh --with-tests` additionally runs the pytest suite
+  against the bundled interpreter before packaging; the script smoke-tests
+  the finished bundle headless either way. Logs land in `build/`.
+- The bundled versions are pinned at the top of `scripts/build-macos.sh`
+  (same CPython release, PySide6 6.12.1 and Pygments 2.21.0 as the AppImage
+  build); bump them in step.
 
 ## Session persistence
 
@@ -262,7 +300,9 @@ stellar-text/
 ├── tests/                  # pytest suite (offscreen Qt)
 ├── icons/                  # Application icon + monochrome menu icons (SVG)
 ├── scripts/
-│   └── build-appimage.sh   # AppImage builder (bundled CPython + PySide6)
-├── Makefile                # Developer tasks: venv, run, test, appimage, …
+│   ├── build-appimage.sh   # AppImage builder (bundled CPython + PySide6)
+│   ├── build-macos.sh      # macOS .app builder (same ingredients, .app layout)
+│   └── macos-launcher.c    # compiled CFBundleExecutable stub for the .app
+├── Makefile                # Developer tasks: venv, run, test, appimage, macos, …
 └── README.md
 ```
