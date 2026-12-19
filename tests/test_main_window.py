@@ -304,6 +304,25 @@ def test_help_menu_has_about_option(window):
     assert "About" in texts
 
 
+# -- Menu icons ---------------------------------------------------------------
+
+def test_common_actions_have_icons(window):
+    # Icons are bundled (icons/*.svg) for the most common actions only; a
+    # null icon means the SVG file is missing.
+    for attr in ("act_new", "act_open", "act_save", "act_undo", "act_redo",
+                 "act_cut", "act_copy", "act_paste", "act_find",
+                 "act_zoom_in", "act_zoom_out", "act_about"):
+        assert not getattr(window, attr).icon().isNull(), attr
+
+
+def test_less_common_actions_stay_text_only(window):
+    # The icon set is deliberately partial.
+    for attr in ("act_save_as", "act_close_tab", "act_quit",
+                 "act_select_all", "act_replace", "act_uppercase",
+                 "act_lowercase", "act_toggle_comment"):
+        assert getattr(window, attr).icon().isNull(), attr
+
+
 def test_about_dialog_lists_copyright_and_technologies(window):
     dialog = window._about_dialog()
     assert dialog.isModal()

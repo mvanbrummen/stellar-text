@@ -30,6 +30,8 @@ documents, line numbers and Sublime-style syntax highlighting.
   (UTF-8, or Latin-1 as a decoding fallback)
 - Configurable font size (Ctrl++ / Ctrl+-)
 - Application icon on the window, taskbar and desktop menu
+- Monochrome menu icons for the most common actions (new, open, save,
+  undo/redo, cut/copy/paste, find, font zoom, about)
 - Sublime-style session persistence: unsaved work survives restarts and
   quitting never prompts to discard changes
 - Help menu with an About dialog: app version, copyright and the
@@ -209,6 +211,6 @@ stellar-text/
 ├── session.py              # Session save/restore (Sublime-style hot exit)
 ├── version.py              # App version (single source of truth)
 ├── tests/                  # pytest suite (offscreen Qt)
-├── icons/stellar-text.png  # Application icon
+├── icons/                  # Application icon + monochrome menu icons (SVG)
 └── README.md
 ```

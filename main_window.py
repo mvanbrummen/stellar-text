@@ -3,7 +3,7 @@
 import os
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QTabBar, QVBoxLayout, QWidget)
@@ -18,6 +18,13 @@ from syntax_highlighter import (LANGUAGES, detect_language,
 from version import APP_VERSION
 
 APP_NAME = "Stellar Text"
+
+ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+
+
+def _menu_icon(name: str) -> QIcon:
+    """Return the bundled monochrome menu icon for *name* (``icons/*.svg``)."""
+    return QIcon(os.path.join(ICON_DIR, name + ".svg"))
 
 STYLESHEET = """
 QMainWindow, QStackedWidget {
@@ -212,8 +219,10 @@ class MainWindow(QMainWindow):
     # -- Menu / actions ------------------------------------------------------
 
     def _create_actions(self):
-        def action(text, shortcut, slot, shortcuts=None):
+        def action(text, shortcut, slot, shortcuts=None, icon=None):
             act = QAction(text, self)
+            if icon is not None:
+                act.setIcon(icon)
             if shortcuts:
                 act.setShortcuts([QKeySequence(s) for s in shortcuts])
             elif shortcut:
@@ -221,9 +230,13 @@ class MainWindow(QMainWindow):
             act.triggered.connect(slot)
             return act
 
-        self.act_new = action("New", "Ctrl+N", self.new_file)
-        self.act_open = action("Open…", "Ctrl+O", self.open_file_dialog)
-        self.act_save = action("Save", "Ctrl+S", self.save_file)
+        # Icons only for the most common actions; the rest stay text-only.
+        self.act_new = action("New", "Ctrl+N", self.new_file,
+                              icon=_menu_icon("new"))
+        self.act_open = action("Open…", "Ctrl+O", self.open_file_dialog,
+                               icon=_menu_icon("open"))
+        self.act_save = action("Save", "Ctrl+S", self.save_file,
+                               icon=_menu_icon("save"))
         self.act_save_as = action("Save As…", "Ctrl+Shift+S",
                                   self.save_file_as)
         self.act_close_tab = action("Close Tab", "Ctrl+W",
@@ -231,19 +244,25 @@ class MainWindow(QMainWindow):
         self.act_quit = action("Quit", "Ctrl+Q", self.close)
 
         self.act_undo = action("Undo", "Ctrl+Z",
-                               lambda: self._call_editor("undo"))
+                               lambda: self._call_editor("undo"),
+                               icon=_menu_icon("undo"))
         self.act_redo = action("Redo", "Ctrl+Y",
-                               lambda: self._call_editor("redo"))
+                               lambda: self._call_editor("redo"),
+                               icon=_menu_icon("redo"))
         self.act_cut = action("Cut", "Ctrl+X",
-                              lambda: self._call_editor("cut"))
+                              lambda: self._call_editor("cut"),
+                              icon=_menu_icon("cut"))
         self.act_copy = action("Copy", "Ctrl+C",
-                               lambda: self._call_editor("copy"))
+                               lambda: self._call_editor("copy"),
+                               icon=_menu_icon("copy"))
         self.act_paste = action("Paste", "Ctrl+V",
-                                lambda: self._call_editor("paste"))
+                                lambda: self._call_editor("paste"),
+                                icon=_menu_icon("paste"))
         self.act_select_all = action("Select All", "Ctrl+A",
                                      lambda: self._call_editor("selectAll"))
         self.act_find = action("Find…", "Ctrl+F",
-                               lambda: self.show_find_replace(False))
+                               lambda: self.show_find_replace(False),
+                               icon=_menu_icon("find"))
         self.act_replace = action("Replace…", "Ctrl+H",
                                   lambda: self.show_find_replace(True))
         self.act_uppercase = action(
@@ -257,11 +276,14 @@ class MainWindow(QMainWindow):
 
         self.act_zoom_in = action("Increase Font Size", None,
                                   self._zoom_in,
-                                  shortcuts=["Ctrl++", "Ctrl+="])
+                                  shortcuts=["Ctrl++", "Ctrl+="],
+                                  icon=_menu_icon("zoom_in"))
         self.act_zoom_out = action("Decrease Font Size", "Ctrl+-",
-                                   self._zoom_out)
+                                   self._zoom_out,
+                                   icon=_menu_icon("zoom_out"))
 
-        self.act_about = action("About", None, self.show_about)
+        self.act_about = action("About", None, self.show_about,
+                                icon=_menu_icon("about"))
 
     def _create_menus(self):
         file_menu = self.menuBar().addMenu("&File")
