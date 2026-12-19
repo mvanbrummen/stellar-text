@@ -77,6 +77,10 @@ class CodeEditor(QPlainTextEdit):
         # Absolute path of the file this editor shows, or None if unsaved.
         self.file_path = None
 
+        # Character encoding the buffer's text was decoded with (see
+        # main_window._read_text_file); new buffers default to utf-8.
+        self.encoding = "utf-8"
+
         # Appearance -------------------------------------------------------
         font = QFont(preferred_monospace_font(), 11)
         font.setStyleHint(QFont.StyleHint.Monospace)

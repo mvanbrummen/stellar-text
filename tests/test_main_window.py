@@ -187,6 +187,59 @@ def test_closing_tabs_keeps_pages_in_sync(window, tmp_path):
     assert window.tabs.currentIndex() == window._pages.currentIndex()
 
 
+def test_encoding_label_tracks_the_open_file(window, tmp_path):
+    # A latin-1 file (its bytes are invalid utf-8) is detected on open and
+    # shown in the status bar; switching tabs switches the label too.
+    plain = tmp_path / "plain.txt"
+    plain.write_text("plain ✓ utf-8\n", encoding="utf-8")
+    latin = tmp_path / "latin.txt"
+    latin.write_bytes("café\n".encode("latin-1"))
+
+    window.open_file(str(plain))
+    assert window._current_editor().encoding == "utf-8"
+    assert window._encoding_label.text() == "UTF-8"
+
+    window.open_file(str(latin))
+    assert window._current_editor().encoding == "latin-1"
+    assert window._encoding_label.text() == "Latin-1"
+
+    window.close_tab(window.tabs.currentIndex())
+    assert window._current_editor().encoding == "utf-8"
+    assert window._encoding_label.text() == "UTF-8"
+
+
+def test_encoding_survives_session_roundtrip(window, tmp_path):
+    latin = tmp_path / "latin.txt"
+    latin.write_bytes("café\n".encode("latin-1"))
+    window.open_file(str(latin))
+    editor = window._current_editor()
+    # A real edit marks the buffer dirty (setPlainText does not on Qt 6.12).
+    editor.insertPlainText("more\n")
+
+    entry = next(t for t in window._session_state()["tabs"]
+                 if t["path"] == str(latin))
+    assert entry["encoding"] == "latin-1"
+
+    restored = window._restore_tab(entry)
+    assert restored.encoding == "latin-1"
+    assert restored.toPlainText() == editor.toPlainText()
+
+
+def test_clean_buffer_restore_uses_disk_encoding(window, tmp_path):
+    # Clean buffers reload from disk on restore, so their encoding is
+    # re-detected from disk rather than taken from the (stale) entry.
+    latin = tmp_path / "latin.txt"
+    latin.write_bytes("café\n".encode("latin-1"))
+    editor = window._restore_tab({
+        "path": str(latin),
+        "modified": False,
+        "content": "stale session copy\n",
+        "encoding": "utf-8",
+    })
+    assert editor.toPlainText() == "café\n"
+    assert editor.encoding == "latin-1"
+
+
 def test_uncurated_language_gets_a_temporary_combo_entry(window):
     # "coffee" is not in the curated list; the key is the lexer's own name
     # and the status-bar combo reflects it via a temporary entry.

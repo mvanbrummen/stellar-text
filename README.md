@@ -19,7 +19,8 @@ documents, line numbers and Sublime-style syntax highlighting.
 - Automatic indentation; Tab inserts four spaces
 - Find & replace with wrap-around
 - Unsaved-change detection with save/discard/cancel prompts
-- Status bar with current line and column
+- Status bar with current line and column and the file's character encoding
+  (UTF-8, or Latin-1 as a decoding fallback)
 - Configurable font size (Ctrl++ / Ctrl+-)
 - Application icon on the window, taskbar and desktop menu
 - Sublime-style session persistence: unsaved work survives restarts and
@@ -134,7 +135,8 @@ Stellar Text keeps your work the way Sublime Text does:
   `~/.local/share/stellar-text/session.json` shortly after you stop typing,
   and again when the window closes.
 - On the next launch the session is restored: tabs, contents, dirty
-  markers, caret positions, syntax language and the active tab.
+  markers, caret positions, syntax language, file encoding and the active
+  tab.
 - Quitting (Ctrl+Q or the window close button) never asks to discard
   changes — they are persisted, not lost.
 - Clean buffers are reloaded from disk on restore, so external edits are

@@ -112,16 +112,25 @@ QPushButton:pressed {
 
 
 def _read_text_file(path: str):
-    """Read a text file as utf-8 (latin-1 fallback); None on failure."""
+    """Read a text file, trying utf-8 then latin-1.
+
+    Returns ``(content, encoding)`` for the encoding that decoded cleanly,
+    or ``(None, None)`` on failure.
+    """
     for encoding in ("utf-8", "latin-1"):
         try:
             with open(path, "r", encoding=encoding) as f:
-                return f.read()
+                return f.read(), encoding
         except UnicodeDecodeError:
             continue
         except OSError:
-            return None
-    return None
+            return None, None
+    return None, None
+
+
+def _encoding_display(codec: str) -> str:
+    """Friendly name for the status bar (raw codecs read badly)."""
+    return {"utf-8": "UTF-8", "latin-1": "Latin-1"}.get(codec.lower(), codec)
 
 
 class MainWindow(QMainWindow):
@@ -164,6 +173,11 @@ class MainWindow(QMainWindow):
 
         self._line_column_label = QLabel("Ln 1, Col 1")
         self.statusBar().addPermanentWidget(self._line_column_label)
+
+        # Character encoding of the active file (Sublime-style), between the
+        # position indicator and the language selector.
+        self._encoding_label = QLabel("UTF-8")
+        self.statusBar().addPermanentWidget(self._encoding_label)
 
         # Language selector in the bottom-right corner (Sublime-style): it
         # shows the active file's syntax and lets the user override it.  The
@@ -301,6 +315,7 @@ class MainWindow(QMainWindow):
         self._pages.setCurrentIndex(_index)
         self._update_title()
         self._update_status_bar()
+        self._update_encoding_label()
         self._minimap.set_editor(self._current_editor())
         self._sync_syntax_combo()
         # Keep an open find/replace bar bound to the newly focused editor.
@@ -326,6 +341,12 @@ class MainWindow(QMainWindow):
         cursor = editor.textCursor()
         self._line_column_label.setText(
             f"Ln {cursor.blockNumber() + 1}, Col {cursor.columnNumber() + 1}")
+
+    def _update_encoding_label(self):
+        editor = self._current_editor()
+        if editor is None:
+            return
+        self._encoding_label.setText(_encoding_display(editor.encoding))
 
     # -- Syntax language selector ---------------------------------------------
 
@@ -380,11 +401,13 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Open File",
                                  f"“{path}” is a directory, not a file.")
             return
-        content = _read_text_file(path)
+        content, encoding = _read_text_file(path)
         if content is None:
             self._file_error(path, OSError(f"could not read “{path}”"))
             return
         editor = self._add_editor(content, path)
+        editor.encoding = encoding
+        self._update_encoding_label()
         # The gutter's modified-line marks compare against what is on disk.
         editor.set_baseline_text(content)
 
@@ -421,6 +444,9 @@ class MainWindow(QMainWindow):
             self._file_error(editor.file_path, exc)
             return
         editor.document().setModified(False)
+        # The file on disk is utf-8 after a save, so the status bar follows.
+        editor.encoding = "utf-8"
+        self._update_encoding_label()
         # The saved text is the new baseline: the modified-line marks clear.
         editor.set_baseline_text(editor.toPlainText())
         self._update_title()
@@ -507,6 +533,7 @@ class MainWindow(QMainWindow):
                 "modified": editor.document().isModified(),
                 "cursor": [cursor.blockNumber(), cursor.columnNumber()],
                 "syntax": editor.syntax_language,
+                "encoding": editor.encoding,
             })
         return {"tabs": tabs, "active": max(self.tabs.currentIndex(), 0)}
 
@@ -536,12 +563,18 @@ class MainWindow(QMainWindow):
         content = entry.get("content")
         if not isinstance(content, str):
             content = ""
+        # Encoding saved with the buffer; session files from older versions
+        # lack the field and fall back to utf-8, the default.
+        encoding = entry.get("encoding")
+        if not isinstance(encoding, str):
+            encoding = "utf-8"
         disk_content = None
         if path:
-            disk_content = _read_text_file(path)
+            disk_content, disk_encoding = _read_text_file(path)
             if disk_content is not None and not modified:
                 # Clean buffer: the file on disk is the source of truth.
                 content = disk_content
+                encoding = disk_encoding
             else:
                 # Dirty buffer — or the file vanished since the last save:
                 # the session copy wins so no work is ever lost.
@@ -549,6 +582,8 @@ class MainWindow(QMainWindow):
         title = None if path else entry.get("title")
         editor = self._add_editor(content, path, title=title)
         editor.document().setModified(modified)
+        editor.encoding = encoding
+        self._update_encoding_label()
         # The gutter's modified-line marks compare the buffer against the
         # file on disk (if it still exists); unsaved buffers get no marks.
         editor.set_baseline_text(disk_content)
