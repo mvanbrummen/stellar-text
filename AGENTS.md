@@ -102,3 +102,60 @@ root on `pythonpath` so plain top-level imports work in tests too.
 - Editor behaviour: Tab inserts 4 spaces, Enter auto-indents (handled in
   `CodeEditor.keyPressEvent`); line numbers live in a separate
   `LineNumberArea` widget whose width is driven by `line_number_area_width()`.
+
+## Known issues — do not "fix" these by guessing
+
+### Minimap text renders black / syntax highlighting never lands (Qt 6.12.1)
+
+**Symptom.** The minimap's preview text is dark and unreadable, and the editor
+shows no syntax colours. Changing the minimap text colour (`DIM_TEXT` in
+`minimap.py`) or the editor palette has **no effect** — the relevant code paths
+never run.
+
+**Direct cause (minimap).** `MinimapWidget._render_content` reads the per-line
+colour via `block.charFormat().foreground().color()`. When a block has no
+foreground set, this returns black `#000000` with `isValid() == True` and
+`lightnessF() == 0.0`. The guard
+
+```python
+if not color.isValid() or color.lightnessF() > 0.9:
+    color = DIM_TEXT
+```
+
+therefore never fires: black *is* valid and its lightness is not `> 0.9`. The
+`DIM_TEXT` fallback is effectively dead code, so every line is painted black on
+the `#1b1e24` minimap background. Editing the colour constant changes nothing.
+
+**Root cause (highlighting).** On Qt/PySide6 **6.12.1**,
+`QSyntaxHighlighter.setFormat()` is a no-op. The highlighter computes correct
+spans and calls `setFormat()` with the right block-relative offsets and
+colours, but the formatting never reaches the document:
+
+- after highlighting, **0 of N** characters have a foreground brush
+  (`QTextCharFormat.hasProperty(QTextFormat.ForegroundBrush)` is `False`);
+- `document().toHtml()` contains **no `<span>`** elements — text serialises as
+  plain paragraphs;
+- this holds for the file-open flow (`setPlainText` + `set_syntax_language`),
+  after a real edit, and after an explicit `rehighlight()`;
+- it reproduces with a **minimal** `QSyntaxHighlighter` subclass that only calls
+  `self.setFormat(0, len(text), fmt)` in `highlightBlock` — so this is a Qt
+  6.12.1 behaviour, **not** a bug in Stellar's highlighter logic. The span
+  cache and the block-index scheme are verified correct; do not restructure
+  them (see the invariant above).
+
+Because no character format is ever applied, `block.charFormat()` (minimap) and
+per-character `charFormat()` both fall back to the default black, which is what
+makes the minimap look dark. Editor and minimap are two symptoms of this one
+root cause.
+
+**Related.** The existing `xfail` in `tests/test_syntax_highlighter.py` notes a
+Qt 6.12.1 `rehighlight()`/`contentsChanged()` anomaly on this same build — very
+likely the same family of regression.
+
+**Guidance for the next agent.** The real fix is a workaround for `setFormat()`
+being a no-op on Qt 6.12.1 — e.g. applying `QTextCharFormat` directly with
+`QTextCursor.mergeCharFormat`, pinning to a Qt version where it works, or
+upgrading/downgrading PySide6. Verify any candidate fix by checking that a
+highlighted document actually has coloured characters (`hasProperty` / `toHtml`
+spans), not merely that `_span_starts` is non-empty — the existing tests only
+assert the spans are *computed*, which is why this went unnoticed.
