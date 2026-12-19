@@ -10,7 +10,8 @@ sync with the tab bar.
 import json
 
 import pytest
-from PySide6.QtGui import QTextCursor
+from PySide6.QtCore import QEvent, QPointF, Qt
+from PySide6.QtGui import QMouseEvent, QTextCursor
 from PySide6.QtWidgets import QLabel, QMessageBox
 
 from session import SessionStore
@@ -190,6 +191,33 @@ def test_closing_tabs_keeps_pages_in_sync(window, tmp_path):
     assert window.tabs.tabText(0) == "b.txt"
     assert window._pages.currentWidget() is editor_b
     assert window.tabs.currentIndex() == window._pages.currentIndex()
+
+
+def _double_click(tabbar, x, y=5):
+    """Send a real double-click mouse event to *tabbar* at (x, y)."""
+    point = QPointF(x, y)
+    event = QMouseEvent(QEvent.MouseButtonDblClick, point, point,
+                        Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+    tabbar.mouseDoubleClickEvent(event)
+
+
+def test_double_click_on_empty_tab_bar_space_opens_new_tab(window, qapp):
+    window.show()
+    qapp.processEvents()
+    before = window.tabs.count()
+    # Well past the last tab is empty tab-bar space.
+    _double_click(window.tabs, window.tabs.width() + 20)
+    assert window.tabs.count() == before + 1
+
+
+def test_double_click_on_existing_tab_does_not_open_new_tab(window, qapp):
+    window.show()
+    qapp.processEvents()
+    before = window.tabs.count()
+    rect = window.tabs.tabRect(0)
+    assert rect.isValid()
+    _double_click(window.tabs, rect.center().x(), rect.center().y())
+    assert window.tabs.count() == before
 
 
 def test_encoding_label_tracks_the_open_file(window, tmp_path):

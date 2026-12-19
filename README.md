@@ -7,6 +7,7 @@ documents, line numbers and Sublime-style syntax highlighting.
 ## Features
 
 - Tabbed editing with multiple open documents
+- Double-click empty tab-bar space to open a new tab (Sublime-style)
 - Sublime-style tab naming for unsaved buffers: the tab follows the first
   line of text (truncated), and the file name takes over once saved
 - Minimap (overview ruler) on the right: drag the overlay to scroll or

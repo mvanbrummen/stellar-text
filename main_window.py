@@ -2,7 +2,7 @@
 
 import os
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QPushButton,
@@ -164,6 +164,21 @@ def _tab_title_from_content(editor: CodeEditor) -> str:
     return ""
 
 
+class NewTabTabBar(QTabBar):
+    """Tab bar that opens a new tab when its empty space is double-clicked
+    (Sublime Text behaviour).  Double-clicks on an existing tab are left to
+    the default QTabBar handling."""
+
+    new_tab_requested = Signal()
+
+    def mouseDoubleClickEvent(self, event):
+        if self.tabAt(event.position().toPoint()) < 0:
+            self.new_tab_requested.emit()
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)
+
+
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -174,8 +189,9 @@ class MainWindow(QMainWindow):
 
         # Tab bar spans the full width at the top; below it sits the page
         # area with the minimap (overview ruler) on the right, like
-        # Sublime Text.
-        self.tabs = QTabBar()
+        # Sublime Text.  Double-clicking empty tab-bar space opens a new
+        # tab, Sublime-style.
+        self.tabs = NewTabTabBar()
         self.tabs.setExpanding(False)
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
@@ -183,6 +199,7 @@ class MainWindow(QMainWindow):
         self.tabs.setUsesScrollButtons(True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.currentChanged.connect(self._tab_changed)
+        self.tabs.new_tab_requested.connect(self.new_file)
 
         self._pages = QStackedWidget()
 
