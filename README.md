@@ -20,6 +20,10 @@ documents, line numbers and Sublime-style syntax highlighting.
 - Find & replace with wrap-around
 - Case conversion for the selection: Uppercase / Lowercase (Ctrl+Shift+U /
   Ctrl+Shift+L), kept selected and undoable in one step
+- Toggle code comments (Ctrl+/): the lines touched by the selection are
+  commented or uncommented — `#`, `//`, `--`, `%` and friends for most
+  languages, and `<!-- -->` / `/* */` wrapping for HTML, XML, Markdown and
+  CSS
 - Unsaved-change detection with save/discard/cancel prompts (empty buffers
   close without prompting — there is nothing to lose)
 - Status bar with current line and column and the file's character encoding
@@ -183,6 +187,7 @@ Sublime-inspired One Dark colour scheme.
 | Ctrl+H          | Replace              |
 | Ctrl+Shift+U    | Uppercase selection  |
 | Ctrl+Shift+L    | Lowercase selection  |
+| Ctrl+/          | Toggle comment       |
 | Ctrl+Z          | Undo                 |
 | Ctrl+Y          | Redo                 |
 | Ctrl+X / C / V  | Cut / Copy / Paste   |
@@ -199,6 +204,7 @@ stellar-text/
 ├── editor.py               # Code editor widget (gutter, highlight line, indenting)
 ├── minimap.py              # Right-side overview ruler with draggable overlay
 ├── syntax_highlighter.py   # Pygments-backed highlighting + language list
+├── commenting.py           # Comment syntax per language + toggle logic (Ctrl+/)
 ├── find_replace.py         # Find & replace dialog
 ├── session.py              # Session save/restore (Sublime-style hot exit)
 ├── version.py              # App version (single source of truth)

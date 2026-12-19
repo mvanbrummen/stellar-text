@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout,
                                QLabel, QMainWindow, QMessageBox, QPushButton,
                                QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 
+from commenting import toggle_comment
 from editor import CodeEditor
 from find_replace import FindReplaceDialog
 from minimap import MinimapWidget
@@ -251,6 +252,8 @@ class MainWindow(QMainWindow):
         self.act_lowercase = action(
             "Lowercase", "Ctrl+Shift+L",
             lambda: self._change_selection_case("lower"))
+        self.act_toggle_comment = action("Toggle Comment", "Ctrl+/",
+                                         self._toggle_comment)
 
         self.act_zoom_in = action("Increase Font Size", None,
                                   self._zoom_in,
@@ -278,6 +281,8 @@ class MainWindow(QMainWindow):
         edit_menu.addActions([self.act_find, self.act_replace])
         edit_menu.addSeparator()
         edit_menu.addActions([self.act_uppercase, self.act_lowercase])
+        edit_menu.addSeparator()
+        edit_menu.addAction(self.act_toggle_comment)
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_zoom_in, self.act_zoom_out])
@@ -300,6 +305,12 @@ class MainWindow(QMainWindow):
         editor = self._current_editor()
         if editor is not None:
             editor.set_selection_case(case)
+
+    def _toggle_comment(self):
+        """Edit → Toggle Comment: comment/uncomment the selection's lines."""
+        editor = self._current_editor()
+        if editor is not None:
+            toggle_comment(editor)
 
     def _add_editor(self, content: str = "", path: str = None,
                     title: str = None) -> CodeEditor:

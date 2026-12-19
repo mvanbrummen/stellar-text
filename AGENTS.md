@@ -43,7 +43,7 @@ Useful checks before declaring done:
 
 ```bash
 .venv/bin/python -m py_compile main.py main_window.py editor.py minimap.py \
-    syntax_highlighter.py find_replace.py session.py
+    syntax_highlighter.py commenting.py find_replace.py session.py
 .venv/bin/python -m pytest
 ```
 
@@ -62,6 +62,7 @@ root on `pythonpath` so plain top-level imports work in tests too.
 | `editor.py` | `CodeEditor` (QPlainTextEdit): gutter, current-line highlight, indentation, font zoom |
 | `minimap.py` | Right-side overview ruler with draggable viewport overlay |
 | `syntax_highlighter.py` | Pygments-backed highlighter, language list, extension detection |
+| `commenting.py` | Comment syntax per language + toggle logic (Ctrl+/) |
 | `find_replace.py` | Find & replace dialog |
 | `session.py` | Session save/restore (Sublime-style hot exit) |
 | `version.py` | App version (single source of truth, shown in the About dialog) |
