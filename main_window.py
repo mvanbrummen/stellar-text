@@ -195,6 +195,15 @@ class MainWindow(QMainWindow):
         for display, alias in LANGUAGES:
             self._syntax_combo.addItem(display, alias)
         self._syntax_combo.currentIndexChanged.connect(self._syntax_selected)
+        # The curated list is long, so cap the popup at a fixed height (about
+        # a dozen rows) and let the user scroll instead.  The cap has to go on
+        # the popup container as well as the view: sizing only the view leaves
+        # the container at the full list height, showing a dark strip behind it.
+        row_height = self._syntax_combo.fontMetrics().height() + 4
+        max_popup_height = 12 * row_height + 2
+        self._syntax_combo.view().setMaximumHeight(max_popup_height)
+        popup = self._syntax_combo.view().window()
+        popup.setMaximumHeight(max_popup_height + 2 * popup.frameWidth())
         self.statusBar().addPermanentWidget(self._syntax_combo)
         # Guard against re-entrancy while the combo is synced programmatically.
         self._syncing_syntax = False
