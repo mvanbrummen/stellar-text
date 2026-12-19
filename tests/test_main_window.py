@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QLabel, QMessageBox
 
 from session import SessionStore
 from version import APP_VERSION
+from main_window import MAX_TAB_TITLE_CHARS
 
 
 def test_open_file_sets_baseline_and_save_clears_marks(window, tmp_path):
@@ -109,7 +110,8 @@ def test_quitting_persists_unsaved_work(window_factory, tmp_path,
     scratch_entry = next(tab for tab in state["tabs"]
                          if tab["content"] == "unsaved scratch\n")
     assert scratch_entry["modified"] is True
-    assert scratch_entry["title"] == "Untitled-1"
+    # Untitled tabs take their name from the buffer's first line now.
+    assert scratch_entry["title"] == "unsaved scratch"
     assert any(tab["path"] == str(path) for tab in state["tabs"])
 
 
@@ -302,6 +304,83 @@ def test_help_menu_has_about_option(window):
     assert len(help_menus) == 1
     texts = [action.text() for action in help_menus[0].actions()]
     assert "About" in texts
+
+
+# -- Sublime-style tab naming for unsaved buffers ----------------------------
+
+def test_untitled_tab_is_named_after_its_first_line(window):
+    editor = window._current_editor()  # the initial empty "Untitled-1" tab
+    editor.insertPlainText("grocery list\nmilk\n")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "grocery list"
+
+
+def test_untitled_tab_title_skips_blank_leading_lines(window):
+    editor = window._current_editor()
+    editor.insertPlainText("\n\nfirst real line\n")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "first real line"
+
+
+def test_untitled_tab_title_truncates_long_first_lines(window):
+    editor = window._current_editor()
+    editor.insertPlainText("x" * 200 + "\n")
+    title = window.tabs.tabText(window.tabs.currentIndex())
+    assert title == "x" * (MAX_TAB_TITLE_CHARS - 1) + "…"
+    assert len(title) == MAX_TAB_TITLE_CHARS
+
+
+def test_untitled_tab_title_tracks_edits_to_the_first_line(window):
+    editor = window._current_editor()
+    editor.insertPlainText("one\ntwo\n")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "one"
+    editor.setPlainText("uno\ntwo\n")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "uno"
+
+
+def test_emptied_untitled_tab_falls_back_to_an_untitled_name(window):
+    editor = window._current_editor()
+    editor.insertPlainText("scratch\n")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "scratch"
+    editor.selectAll()
+    editor.insertPlainText("")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "Untitled-1"
+
+
+def test_saving_an_untitled_tab_renames_it_to_the_file_name(
+        window, tmp_path, monkeypatch):
+    editor = window._current_editor()
+    editor.insertPlainText("draft notes\n")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "draft notes"
+
+    path = tmp_path / "notes.txt"
+    monkeypatch.setattr(
+        "main_window.QFileDialog.getSaveFileName",
+        lambda *args, **kwargs: (str(path), ""))
+    window.save_file()
+
+    # The file name takes over from the derived first-line name...
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "notes.txt"
+    # ...and further edits never rename a saved tab.
+    editor.insertPlainText("more\n")
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "notes.txt"
+    assert path.read_text() == "draft notes\n"
+
+
+def test_restored_unsaved_buffer_is_named_after_its_content(window):
+    editor = window._restore_tab({
+        "path": None,
+        "content": "meeting notes\n",
+    })
+    assert window.tabs.tabText(window._pages.indexOf(editor)) == "meeting notes"
+
+
+def test_derived_tab_name_survives_a_session_roundtrip(window_factory):
+    win = window_factory()
+    win._current_editor().insertPlainText("shopping list\n")
+    win.close()  # persists the session immediately (closeEvent)
+
+    win2 = window_factory()
+    assert win2.tabs.count() == 1
+    assert win2.tabs.tabText(0) == "shopping list"
 
 
 # -- Menu icons ---------------------------------------------------------------

@@ -7,6 +7,8 @@ documents, line numbers and Sublime-style syntax highlighting.
 ## Features
 
 - Tabbed editing with multiple open documents
+- Sublime-style tab naming for unsaved buffers: the tab follows the first
+  line of text (truncated), and the file name takes over once saved
 - Minimap (overview ruler) on the right: drag the overlay to scroll or
   click elsewhere to jump — it replaces the vertical scrollbar (mouse
   wheel and keyboard scrolling still work)

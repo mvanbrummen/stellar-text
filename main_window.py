@@ -142,6 +142,28 @@ def _encoding_display(codec: str) -> str:
     return {"utf-8": "UTF-8", "latin-1": "Latin-1"}.get(codec.lower(), codec)
 
 
+# Longest tab title derived from a buffer's first line (Sublime-style
+# naming for unsaved files); longer lines are truncated with an ellipsis.
+MAX_TAB_TITLE_CHARS = 32
+
+
+def _tab_title_from_content(editor: CodeEditor) -> str:
+    """Sublime-style tab name for an unsaved buffer: its first non-empty
+    line, truncated to MAX_TAB_TITLE_CHARS characters (with a trailing
+    ellipsis).  Returns "" when the buffer holds nothing but whitespace,
+    so the caller can fall back to the Untitled-n name.
+    """
+    block = editor.document().firstBlock()
+    while block.isValid():
+        line = block.text().strip()
+        if line:
+            if len(line) > MAX_TAB_TITLE_CHARS:
+                return line[: MAX_TAB_TITLE_CHARS - 1] + "…"
+            return line
+        block = block.next()
+    return ""
+
+
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -365,9 +387,17 @@ class MainWindow(QMainWindow):
         editor.document().modificationChanged.connect(self._update_title)
         editor.document().contentsChanged.connect(
             self._schedule_session_save)
+        editor.document().contentsChanged.connect(
+            lambda: self._update_untitled_tab_title(editor))
 
         if title is None:
-            title = os.path.basename(path) if path else self._next_untitled_name()
+            if path:
+                title = os.path.basename(path)
+            else:
+                # Sublime-style: an unsaved buffer is named after its first
+                # line of text; an empty one falls back to Untitled-n.
+                title = _tab_title_from_content(editor) \
+                    or self._next_untitled_name()
         index = self._pages.addWidget(editor)
         self.tabs.addTab(title)
         self.tabs.setCurrentIndex(index)
@@ -379,6 +409,25 @@ class MainWindow(QMainWindow):
         while f"Untitled-{number}" in used:
             number += 1
         return f"Untitled-{number}"
+
+    def _update_untitled_tab_title(self, editor: CodeEditor):
+        """Follow the buffer's first line with an unsaved tab's title.
+
+        Sublime-style: as soon as the buffer has text the tab is named
+        after its first (non-empty) line, and clearing it falls back to
+        Untitled-n.  Saved files are named after the file on disk, so
+        their tabs are never renamed here.
+        """
+        if editor.file_path:
+            return
+        index = self._pages.indexOf(editor)
+        if index < 0 or index >= self.tabs.count():
+            return
+        title = _tab_title_from_content(editor) or self._next_untitled_name()
+        if self.tabs.tabText(index) != title:
+            self.tabs.setTabText(index, title)
+            # The window title mirrors the current tab's name.
+            self._update_title()
 
     def _tab_changed(self, _index):
         # Keep the page stack in sync with the tab bar, then refresh UI.
