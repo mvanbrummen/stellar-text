@@ -8,7 +8,8 @@ documents, line numbers and Sublime-style syntax highlighting.
 
 - Tabbed editing with multiple open documents
 - Minimap (overview ruler) on the right: drag the overlay to scroll or
-  click elsewhere to jump
+  click elsewhere to jump — it replaces the vertical scrollbar (mouse
+  wheel and keyboard scrolling still work)
 - Line numbers, current-line highlighting and a monospaced programming font
 - Sublime-style modified-line marks: lines changed since the last save are
   flagged with a vertical orange bar in the gutter; marks clear on save and

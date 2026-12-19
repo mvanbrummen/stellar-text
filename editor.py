@@ -97,6 +97,13 @@ class CodeEditor(QPlainTextEdit):
         self.setFrameShape(QPlainTextEdit.Shape.NoFrame)
         self.setTabStopDistance(self._tab_stop_distance())
 
+        # Vertical scrolling is handled by the minimap (drag/click) plus
+        # the usual wheel and keyboard scrolling, so the scrollbar itself
+        # is hidden.  The QScrollBar object still exists and stays in sync,
+        # which is what the minimap reads and drives (minimap.py).
+        self.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
         # Line-number gutter ------------------------------------------------
         self._line_number_area = LineNumberArea(self)
         self.blockCountChanged.connect(self._update_line_number_area_width)
