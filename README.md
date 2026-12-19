@@ -7,12 +7,13 @@ documents, line numbers and Sublime-style syntax highlighting.
 ## Features
 
 - Tabbed editing with multiple open documents
-- Split view (View → Vertical Split): side-by-side panes, each with its
-  own tabs, line-number gutter and minimap, opened with a fresh empty
-  tab — click a side to make it the active pane (status bar, title and
-  find/replace follow it); closing a side's last tab closes that side,
-  and View → Single Pane joins every pane back into one (no tab is
-  ever lost by joining)
+- Split view (View → Vertical Split, Alt+Shift+2, or the vertical-split
+  button at the far right of a pane's tab bar, above its minimap):
+  side-by-side panes, each with its own tabs, line-number gutter and
+  minimap, opened with a fresh empty tab — click a side to make it the
+  active pane (status bar, title and find/replace follow it); closing a
+  side's last tab closes that side, and View → Single Pane joins every
+  pane back into one (no tab is ever lost by joining)
 - Double-click empty tab-bar space to open a new tab (Sublime-style)
 - Sublime-style tab naming for unsaved buffers: the tab follows the first
   line of text (truncated), and the file name takes over once saved
@@ -41,7 +42,7 @@ documents, line numbers and Sublime-style syntax highlighting.
 - Configurable font size (Ctrl++ / Ctrl+-)
 - Application icon on the window, taskbar and desktop menu
 - Monochrome menu icons for the most common actions (new, open, save,
-  undo/redo, cut/copy/paste, find, font zoom, about)
+  undo/redo, cut/copy/paste, find, font zoom, vertical split, about)
 - Sublime-style session persistence: unsaved work survives restarts and
   quitting never prompts to discard changes
 - Help menu with an About dialog: app version, copyright and the
@@ -290,7 +291,7 @@ Sublime-inspired One Dark colour scheme.
 | Ctrl+A          | Select all           |
 | Ctrl++ or Ctrl+=| Increase font size   |
 | Ctrl+-          | Decrease font size   |
-| Alt+Shift+2     | Vertical split (fresh tab in a new pane beside the active one) |
+| Alt+Shift+2     | Vertical split (fresh tab in a new pane beside the active one; also the split button above the minimap) |
 | Alt+Shift+1     | Single pane (join all panes back into one) |
 
 ## Project layout

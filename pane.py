@@ -10,15 +10,29 @@ which one is active (see main_window.py).
 Clicking anywhere inside a pane (editor, tab bar, minimap) makes it the
 active pane, via a lightweight event filter installed on every widget
 the pane owns.
+
+At the far right of the tab bar, directly above the minimap, sits a
+vertical-split button — exactly the size of its icon, held a few pixels
+away from the pane's right edge.  Clicking it asks the main window to
+split this pane (see ``vertical_split_requested``).
 """
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QPalette
+import os
+
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QPalette
 from PySide6.QtWidgets import (QHBoxLayout, QStackedWidget, QTabBar,
-                               QVBoxLayout, QWidget)
+                               QToolButton, QVBoxLayout, QWidget)
 
 from editor import EDITOR_BG, INACTIVE_EDITOR_BG, CodeEditor
 from minimap import MinimapWidget
+
+_ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+
+# The split button is exactly the size of its icon, with a small margin
+# to its right so it does not touch the pane's edge.
+_SPLIT_ICON_SIZE = QSize(18, 18)
+_SPLIT_RIGHT_MARGIN = 6
 
 # Inactive panes lose the selected tab's blue underline and the bar
 # darkens a step.  Applied as the tab bar's own stylesheet — a widget's
@@ -32,6 +46,36 @@ QTabBar::tab:selected {
     background: #181b21;
     color: #9aa0ae;
     border-bottom: 2px solid transparent;
+}
+"""
+
+# The vertical-split button sits in the tab-bar row above the minimap and
+# shares the tab bar's background in each state (active panes use the
+# global tab-bar colour, inactive panes the darkened one above), so its
+# icon-sized square blends into the bar until it is hovered.
+_SPLIT_BUTTON_ACTIVE_STYLESHEET = """
+QToolButton {
+    background: #171a20;
+    border: none;
+}
+QToolButton:hover {
+    background: #2c313a;
+}
+QToolButton:pressed {
+    background: #262b34;
+}
+"""
+
+_SPLIT_BUTTON_INACTIVE_STYLESHEET = """
+QToolButton {
+    background: #101216;
+    border: none;
+}
+QToolButton:hover {
+    background: #2c313a;
+}
+QToolButton:pressed {
+    background: #262b34;
 }
 """
 
@@ -78,6 +122,7 @@ class EditorPane(QWidget):
     current_changed = Signal(int)  # the pane's current tab changed
     tab_close_requested = Signal(int)
     new_tab_requested = Signal()
+    vertical_split_requested = Signal()  # split-this-pane button clicked
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -98,13 +143,37 @@ class EditorPane(QWidget):
         self.tabs.currentChanged.connect(self._on_tab_bar_changed)
         self.tabs.new_tab_requested.connect(self.new_tab_requested)
 
+        # Vertical-split button at the far right of the tab bar, directly
+        # above the minimap — exactly the size of its icon, so it reads as
+        # a compact corner action instead of a segment of the bar.
+        self.vertical_split_button = QToolButton()
+        self.vertical_split_button.setIcon(
+            QIcon(os.path.join(_ICON_DIR, "vertical_split.svg")))
+        self.vertical_split_button.setIconSize(_SPLIT_ICON_SIZE)
+        self.vertical_split_button.setFixedSize(_SPLIT_ICON_SIZE)
+        self.vertical_split_button.setToolTip("Vertical Split (Alt+Shift+2)")
+        self.vertical_split_button.setAccessibleName("Vertical Split")
+        self.vertical_split_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.vertical_split_button.clicked.connect(
+            lambda _checked=False: self.vertical_split_requested.emit())
+
         self.stack = QStackedWidget()
         self.minimap = MinimapWidget()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.tabs)
+        tab_row = QHBoxLayout()
+        tab_row.setContentsMargins(0, 0, 0, 0)
+        tab_row.setSpacing(0)
+        tab_row.addWidget(self.tabs, 1)
+        # Hard right (the tab bar takes the stretch), vertically centred in
+        # the row, and held off the pane's edge by the trailing spacing.
+        tab_row.addWidget(self.vertical_split_button, 0,
+                          Qt.AlignmentFlag.AlignRight |
+                          Qt.AlignmentFlag.AlignVCenter)
+        tab_row.addSpacing(_SPLIT_RIGHT_MARGIN)
+        layout.addLayout(tab_row)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -114,6 +183,8 @@ class EditorPane(QWidget):
 
         self.installEventFilter(self._activation_filter)
         self.tabs.installEventFilter(self._activation_filter)
+        self.vertical_split_button.installEventFilter(
+            self._activation_filter)
         self.stack.installEventFilter(self._activation_filter)
         self.minimap.installEventFilter(self._activation_filter)
 
@@ -189,6 +260,9 @@ class EditorPane(QWidget):
         for index in range(self.stack.count()):
             self._apply_active_background(self.stack.widget(index))
         self.tabs.setStyleSheet("" if active else _INACTIVE_TAB_STYLESHEET)
+        self.vertical_split_button.setStyleSheet(
+            _SPLIT_BUTTON_ACTIVE_STYLESHEET if active
+            else _SPLIT_BUTTON_INACTIVE_STYLESHEET)
 
     def _apply_active_background(self, editor: CodeEditor):
         palette = editor.palette()

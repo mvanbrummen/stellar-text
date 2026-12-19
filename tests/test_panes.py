@@ -63,6 +63,58 @@ def test_split_creates_independent_panes(window):
     assert window._pages is pane1.stack
 
 
+def test_vertical_split_button_splits_its_pane(window):
+    pane0 = window._panes[0]
+    button = pane0.vertical_split_button
+    assert not button.icon().isNull()
+    assert "Vertical Split" in button.toolTip()
+
+    button.click()
+
+    assert len(window._panes) == 2
+    pane1 = window._panes[1]
+    assert window._splitter.indexOf(pane1) == 1
+    assert pane0.stack.count() == 1  # its tab stayed put
+    assert pane1.stack.count() == 1  # the split's fresh empty tab
+    assert window._active_pane is pane1
+    # Every pane carries its own button.
+    assert pane1.vertical_split_button is not button
+
+
+def test_vertical_split_button_in_inactive_pane_splits_that_pane(window):
+    pane0 = window._panes[0]
+    window._split_pane()
+    pane1 = window._panes[1]
+    window._activate_pane(pane0)
+
+    # A synthetic click() bypasses the press-driven activation filter, so
+    # this only splits pane 1 (inserting after it, not after the active
+    # pane 0) if the button requests a split of its own pane.
+    pane1.vertical_split_button.click()
+
+    assert len(window._panes) == 3
+    assert window._panes[1] is pane1
+    assert window._panes[0] is pane0
+    assert window._active_pane is window._panes[2]
+
+
+def test_vertical_split_button_sits_above_the_minimap(window, qapp):
+    from pane import _SPLIT_RIGHT_MARGIN
+
+    window.show()
+    qapp.processEvents()
+    pane = window._panes[0]
+    button = pane.vertical_split_button
+    # Hard right in the tab bar (held a small margin off the pane's edge)
+    # and above the minimap column...
+    assert button.x() + button.width() == pane.width() - _SPLIT_RIGHT_MARGIN
+    assert button.y() + button.height() <= pane.minimap.y()
+    assert button.x() >= pane.minimap.x()
+    # ...but only as big as its icon, not the width of that column.
+    assert button.width() == button.iconSize().width()
+    assert button.height() == button.iconSize().height()
+
+
 def test_new_files_go_to_the_active_pane(window):
     pane0 = window._panes[0]
     window._split_pane()

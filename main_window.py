@@ -283,6 +283,8 @@ class MainWindow(QMainWindow):
             lambda index, pane=pane: self._close_tab(pane, index))
         pane.new_tab_requested.connect(
             lambda pane=pane: self._new_tab_in_pane(pane))
+        pane.vertical_split_requested.connect(
+            lambda pane=pane: self._split_pane(pane))
         if index is None:
             index = len(self._panes)
         index = max(0, min(index, len(self._panes)))
@@ -371,11 +373,15 @@ class MainWindow(QMainWindow):
         self._activate_pane(pane)
         self.new_file()
 
-    def _split_pane(self):
-        """View → Vertical Split: split the active pane; the new pane
-        starts with a fresh empty tab and becomes active (and focused).
-        Repeatable — each call adds a pane with its own new tab."""
-        index = self._splitter.indexOf(self._active_pane)
+    def _split_pane(self, pane: EditorPane = None):
+        """View → Vertical Split (or a pane's split button): split *pane*
+        — the active pane when not given (menu/shortcut) — inserting the
+        new pane immediately to its right.  The new pane starts with a
+        fresh empty tab and becomes active (and focused).  Repeatable —
+        each call adds a pane with its own new tab."""
+        if pane is None or pane not in self._panes:
+            pane = self._active_pane
+        index = self._splitter.indexOf(pane)
         sizes = self._splitter.sizes()                    # BEFORE inserting
         active_size = sizes[index] if index < len(sizes) else 0
         pane = self._add_pane(index + 1)
@@ -487,8 +493,9 @@ class MainWindow(QMainWindow):
                                    self._zoom_out,
                                    icon=_menu_icon("zoom_out"))
 
-        self.act_vertical_split = action("Vertical Split", "Alt+Shift+2",
-                                         self._split_pane)
+        self.act_vertical_split = action(
+            "Vertical Split", "Alt+Shift+2", self._split_pane,
+            icon=_menu_icon("vertical_split"))
         self.act_single_pane = action("Single Pane", "Alt+Shift+1",
                                       self._merge_panes)
 
