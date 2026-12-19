@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout,
 from commenting import toggle_comment
 from editor import CodeEditor
 from find_replace import FindReplaceDialog
-from minimap import MinimapWidget
+from minimap import MINIMAP_WIDTH, MinimapWidget
 from session import SessionStore
 from syntax_highlighter import (LANGUAGES, detect_language,
                                 display_name_for)
@@ -180,6 +180,11 @@ class MainWindow(QMainWindow):
 
         self._find_dialog = FindReplaceDialog(self)
 
+        # No size grip: the corner widgets (language selector) should sit
+        # flush in the bottom-right corner, and the resize handle would push
+        # them left.  The window still resizes by dragging its edges.
+        self.statusBar().setSizeGripEnabled(False)
+
         self._line_column_label = QLabel("Ln 1, Col 1")
         self.statusBar().addPermanentWidget(self._line_column_label)
 
@@ -191,7 +196,10 @@ class MainWindow(QMainWindow):
         # Language selector in the bottom-right corner (Sublime-style): it
         # shows the active file's syntax and lets the user override it.  The
         # item data is the Pygments language key persisted with the session.
+        # The width matches the minimap above it so the corner reads as one
+        # aligned column.
         self._syntax_combo = QComboBox()
+        self._syntax_combo.setFixedWidth(MINIMAP_WIDTH)
         for display, alias in LANGUAGES:
             self._syntax_combo.addItem(display, alias)
         self._syntax_combo.currentIndexChanged.connect(self._syntax_selected)
