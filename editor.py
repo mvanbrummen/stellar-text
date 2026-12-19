@@ -141,6 +141,21 @@ class CodeEditor(QPlainTextEdit):
         are not in the curated list, the lexer's own name."""
         return self._highlighter.language
 
+    def setPlainText(self, text: str):
+        """Replace the buffer text and mark the document modified.
+
+        Workaround for a Qt 6.12.1 inconsistency: there,
+        ``QPlainTextEdit.setPlainText()`` leaves ``isModified()`` False
+        while ``QTextDocument.setPlainText()`` marks the document
+        modified.  Restoring the document semantics means a buffer built
+        with setPlainText reports itself dirty (as a real edit does), so
+        the session contract — dirty buffers keep their session copy on
+        restore — works however the text got there.  Callers loading a
+        file from disk clear the flag explicitly afterwards (see
+        ``MainWindow._add_editor``)."""
+        super().setPlainText(text)
+        self.document().setModified(True)
+
     def set_syntax_language(self, name: str):
         """Highlight the document as the given language.
 

@@ -7,9 +7,10 @@ documents over MAX_HIGHLIGHT_CHARS are deliberately left unhighlighted.
 
 import pytest
 from pygments.lexers import get_lexer_by_name
-from PySide6.QtGui import QTextDocument
+from pygments.token import Token
+from PySide6.QtGui import QTextCursor, QTextDocument, QTextFormat
 
-from syntax_highlighter import (LANGUAGES, MAX_HIGHLIGHT_CHARS,
+from syntax_highlighter import (LANGUAGES, MAX_HIGHLIGHT_CHARS, PALETTE,
                                 StellarSyntaxHighlighter, detect_language,
                                 display_name_for, language_key_for)
 
@@ -18,15 +19,9 @@ from syntax_highlighter import (LANGUAGES, MAX_HIGHLIGHT_CHARS,
     ("script.py", "python"),
     ("data.json", "json"),
     ("Dockerfile", "dockerfile"),
-    # TODO(xfail) — revisit: detect_language()'s lower-case fallback works as
-    # designed ("query.SQL" matches nothing, "query.sql" resolves), but on
-    # this Pygments version *.sql maps to the Transact-SQL lexer, whose first
-    # curated alias is "tsql" — so the result is "tsql", not "sql".  Decide
-    # whether the test should document that quirk (expect "tsql") or whether
-    # detection should prefer the plain SQL alias, then drop the xfail.
-    pytest.param("query.SQL", "sql",
-                 marks=pytest.mark.xfail(
-                     reason="TODO: *.sql resolves to Transact-SQL ('tsql') here; see note above")),
+    # *.sql is claimed by both the SQL and Transact-SQL lexers; detection
+    # prefers plain SQL (Transact-SQL stays hand-selectable).
+    ("query.SQL", "sql"),
     ("notes.unknownext", "text"),
     ("", "text"),
     (None, "text"),
@@ -66,6 +61,74 @@ def test_python_document_is_tokenized(qapp):
     assert highlighter._span_starts
 
 
+def _layout_colors(block):
+    """(start, length, colour) triples from a block's layout formats.
+
+    QSyntaxHighlighter.setFormat() stores its formats in the block's
+    text layout, not in the document fragments — checking fragment
+    char formats (or toHtml()) would report no colours even when
+    highlighting works."""
+    colors = []
+    for fmt_range in block.layout().formats():
+        fmt = fmt_range.format
+        if fmt.hasProperty(QTextFormat.Property.ForegroundBrush):
+            colors.append((fmt_range.start, fmt_range.length,
+                           fmt.foreground().color().name()))
+    return colors
+
+
+def test_highlighted_document_carries_layout_colours(qapp):
+    # The spans are not merely computed: the document's blocks carry the
+    # palette colours in their layout formats (what painting uses).
+    # (Keep doc alive: the highlighter is a child of its document.)
+    doc = QTextDocument()
+    doc.setPlainText("def hello():\n")
+    highlighter = StellarSyntaxHighlighter(doc, "python")
+    highlighter.rehighlight()
+    keyword_color = PALETTE[Token.Keyword][0]
+    assert _layout_colors(doc.begin()) == [
+        (0, 3, keyword_color), (4, 5, PALETTE[Token.Name.Function][0])]
+
+
+def test_rehighlight_without_edits_does_not_retokenize(qapp):
+    # Qt 6.12.1 emits contentsChanged after a rehighlight pass; that must
+    # not re-arm the dirty flag and cost a second Pygments pass.
+    doc = QTextDocument()
+    doc.setPlainText("x = 1\n")
+    highlighter = StellarSyntaxHighlighter(doc, "python")
+    highlighter.rehighlight()
+    passes = []
+    original = highlighter._retokenize
+
+    def counting():
+        passes.append(1)
+        return original()
+
+    highlighter._retokenize = counting
+    highlighter.rehighlight()
+    assert not highlighter._dirty
+    assert passes == []
+
+
+def test_edit_repaints_colours_after_deferred_pass(qapp):
+    # Qt highlights edited blocks before emitting contentsChanged, so an
+    # edit first paints stale spans; the highlighter's deferred pass
+    # repaints them with the new tokenization.
+    doc = QTextDocument()
+    doc.setPlainText("x = 1\n")
+    highlighter = StellarSyntaxHighlighter(doc, "python")
+    highlighter.rehighlight()
+    cursor = QTextCursor(doc)
+    cursor.setPosition(4)
+    cursor.setPosition(5, QTextCursor.MoveMode.KeepAnchor)
+    cursor.insertText("'hi'")
+    assert highlighter._dirty
+    qapp.processEvents()
+    assert not highlighter._dirty
+    assert (4, 4, PALETTE[Token.Literal.String][0]) in \
+        _layout_colors(doc.begin())
+
+
 def test_plain_text_produces_no_spans(qapp):
     highlighter = _highlight("def hello():\n", "text")
     assert highlighter._is_plain
@@ -84,22 +147,6 @@ def test_oversized_documents_are_not_highlighted(qapp):
     assert not highlighter._span_starts
 
 
-# TODO(xfail) — revisit: on Qt 6.12.1, QSyntaxHighlighter.rehighlight() emits
-# contentsChanged() *after* the highlighting pass finishes (observed even with
-# the plain TextLexer, where setFormat is never called), which re-arms the
-# highlighter's _dirty flag — so "a completed pass leaves _dirty cleared" is
-# not a valid expectation on this Qt build.  Verified so far:
-#   - within one pass, the Pygments tokenization runs exactly once however
-#     many blocks Qt highlights (the span cache is shared across blocks);
-#   - real edits re-arm _dirty via contentsChanged (the wiring works);
-#   - a second rehighlight after an edit retokenized twice in one pass, so
-#     the post-pass emission appears to leak into the next pass (mechanism
-#     not fully pinned down yet).
-# App impact today looks minor — set_language() triggers one rehighlight and
-# the re-armed flag costs at most one extra tokenize on the next block
-# highlight (e.g., on scroll) — but worth revisiting.
-@pytest.mark.xfail(reason="TODO: Qt 6.12.1 rehighlight() emits contentsChanged after the pass; see note above",
-                   strict=False)
 def test_edits_mark_the_highlighter_dirty(qapp):
     doc = QTextDocument()
     doc.setPlainText("x = 1\n")

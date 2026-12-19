@@ -78,19 +78,6 @@ def test_restore_unsaved_buffer_has_no_marks(window):
     assert not editor._modified_lines
 
 
-# TODO(xfail) — revisit: on Qt 6.12.1, QPlainTextEdit.setPlainText() does not
-# set the document's modified flag (doc.isModified() stays False after
-# setPlainText, while a bare QTextDocument.setPlainText() does set it).  This
-# test builds the dirty buffer with setPlainText(), so the session records
-# modified=False and the restore path correctly prefers the disk copy — the
-# assertion fails before any of the app's session contract is even exercised.
-# Real user edits (insertPlainText and friends) do mark modified, and the app
-# itself always sets modified explicitly around programmatic setPlainText
-# calls (_add_editor / _restore_tab), so this looks like a test-harness issue
-# rather than an app bug.  Fix: build the dirty state with a real edit or an
-# explicit setModified(True), then drop the xfail.
-@pytest.mark.xfail(reason="TODO: setPlainText leaves modified=False on Qt 6.12.1; see note above",
-                   strict=False)
 def test_quitting_persists_unsaved_work(window_factory, tmp_path,
                                          session_file):
     win = window_factory()
@@ -116,12 +103,6 @@ def test_quitting_persists_unsaved_work(window_factory, tmp_path,
     assert any(tab["path"] == str(path) for tab in state["tabs"])
 
 
-# TODO(xfail) — same root cause as test_quitting_persists_unsaved_work above:
-# QPlainTextEdit.setPlainText() does not mark the document modified on Qt
-# 6.12.1, so the dirty buffer is persisted as clean and the restore correctly
-# takes the disk copy.  See the full note there.
-@pytest.mark.xfail(reason="TODO: setPlainText leaves modified=False on Qt 6.12.1; see note above",
-                   strict=False)
 def test_session_roundtrip_across_restarts(window_factory, tmp_path):
     win = window_factory()
     win.close_tab(0)
@@ -246,7 +227,7 @@ def test_encoding_survives_session_roundtrip(window, tmp_path):
     latin.write_bytes("café\n".encode("latin-1"))
     window.open_file(str(latin))
     editor = window._current_editor()
-    # A real edit marks the buffer dirty (setPlainText does not on Qt 6.12).
+    # A real edit marks the buffer dirty.
     editor.insertPlainText("more\n")
 
     entry = next(t for t in window._session_state()["tabs"]

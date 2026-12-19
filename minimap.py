@@ -27,6 +27,31 @@ OVERLAY_BORDER = QColor(255, 255, 255, 70)
 DIM_TEXT = QColor("#9aa0ae")
 
 
+def line_color(block) -> QColor:
+    """Colour to draw a line of the preview with.
+
+    Syntax colours applied via ``QSyntaxHighlighter.setFormat()`` live in
+    the block's text-layout formats, *not* in the block/fragment char
+    formats — ``block.charFormat()`` is the (unset) document format, whose
+    foreground reads back as black, which is why this must not consult it.
+    The first layout range carrying a foreground decides the line colour;
+    near-white colours are dimmed so highlighted text stays readable on
+    the dark background.  Lines with no coloured range use DIM_TEXT."""
+    layout = block.layout()
+    if layout is not None:
+        for fmt_range in layout.formats():
+            brush = fmt_range.format.foreground()
+            if brush.style() == Qt.BrushStyle.NoBrush:
+                continue
+            color = brush.color()
+            if not color.isValid():
+                continue
+            if color.lightnessF() > 0.9:
+                return DIM_TEXT
+            return color
+    return DIM_TEXT
+
+
 class MinimapWidget(QWidget):
     """Zoomed-out document preview with a draggable viewport overlay."""
 
@@ -169,10 +194,7 @@ class MinimapWidget(QWidget):
                 break
             text = block.text()[:max_chars]
             if text.strip():
-                color = block.charFormat().foreground().color()
-                if not color.isValid() or color.lightnessF() > 0.9:
-                    color = DIM_TEXT  # default text colour, dimmed
-                painter.setPen(color)
+                painter.setPen(line_color(block))
                 painter.drawText(3.0, y + metrics.ascent(), text)
             block = block.next()
         painter.end()

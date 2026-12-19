@@ -23,8 +23,7 @@ it. Run the suite with:
 Tests run headless — `tests/conftest.py` sets `QT_QPA_PLATFORM=offscreen` —
 and every test gets an isolated session file through the `STELLAR_SESSION_FILE`
 override, so the real `~/.local/share/stellar-text/session.json` is never
-touched. A few tests are marked `xfail` as known-issue TODOs with investigation
-notes in the source; `pytest -rx` lists them.
+touched.
 
 The app runs straight from this directory:
 
@@ -154,59 +153,35 @@ root on `pythonpath` so plain top-level imports work in tests too.
   `CodeEditor.keyPressEvent`); line numbers live in a separate
   `LineNumberArea` widget whose width is driven by `line_number_area_width()`.
 
-## Known issues — do not "fix" these by guessing
+## Qt 6.12.1 quirks — worked around in code, do not "fix" by guessing
 
-### Minimap text renders black / syntax highlighting never lands (Qt 6.12.1)
+These were investigated empirically on PySide6 6.12.1; the workarounds below
+are load-bearing, and several earlier hypotheses turned out to be wrong.
 
-**Symptom.** The minimap's preview text is dark and unreadable, and the editor
-shows no syntax colours. Changing the minimap text colour (`DIM_TEXT` in
-`minimap.py`) or the editor palette has **no effect** — the relevant code paths
-never run.
-
-**Direct cause (minimap).** `MinimapWidget._render_content` reads the per-line
-colour via `block.charFormat().foreground().color()`. When a block has no
-foreground set, this returns black `#000000` with `isValid() == True` and
-`lightnessF() == 0.0`. The guard
-
-```python
-if not color.isValid() or color.lightnessF() > 0.9:
-    color = DIM_TEXT
-```
-
-therefore never fires: black *is* valid and its lightness is not `> 0.9`. The
-`DIM_TEXT` fallback is effectively dead code, so every line is painted black on
-the `#1b1e24` minimap background. Editing the colour constant changes nothing.
-
-**Root cause (highlighting).** On Qt/PySide6 **6.12.1**,
-`QSyntaxHighlighter.setFormat()` is a no-op. The highlighter computes correct
-spans and calls `setFormat()` with the right block-relative offsets and
-colours, but the formatting never reaches the document:
-
-- after highlighting, **0 of N** characters have a foreground brush
-  (`QTextCharFormat.hasProperty(QTextFormat.ForegroundBrush)` is `False`);
-- `document().toHtml()` contains **no `<span>`** elements — text serialises as
-  plain paragraphs;
-- this holds for the file-open flow (`setPlainText` + `set_syntax_language`),
-  after a real edit, and after an explicit `rehighlight()`;
-- it reproduces with a **minimal** `QSyntaxHighlighter` subclass that only calls
-  `self.setFormat(0, len(text), fmt)` in `highlightBlock` — so this is a Qt
-  6.12.1 behaviour, **not** a bug in Stellar's highlighter logic. The span
-  cache and the block-index scheme are verified correct; do not restructure
-  them (see the invariant above).
-
-Because no character format is ever applied, `block.charFormat()` (minimap) and
-per-character `charFormat()` both fall back to the default black, which is what
-makes the minimap look dark. Editor and minimap are two symptoms of this one
-root cause.
-
-**Related.** The existing `xfail` in `tests/test_syntax_highlighter.py` notes a
-Qt 6.12.1 `rehighlight()`/`contentsChanged()` anomaly on this same build — very
-likely the same family of regression.
-
-**Guidance for the next agent.** The real fix is a workaround for `setFormat()`
-being a no-op on Qt 6.12.1 — e.g. applying `QTextCharFormat` directly with
-`QTextCursor.mergeCharFormat`, pinning to a Qt version where it works, or
-upgrading/downgrading PySide6. Verify any candidate fix by checking that a
-highlighted document actually has coloured characters (`hasProperty` / `toHtml`
-spans), not merely that `_span_starts` is non-empty — the existing tests only
-assert the spans are *computed*, which is why this went unnoticed.
+- **`setFormat()` works, but stores formats in the block layout, not the
+  document fragments.** After `setFormat()`, `block.layout().formats()` and
+  the painted pixels carry the colours, while fragment/block `charFormat()`
+  and `toHtml()` never show them (by Qt design, not a 6.12.1 bug — do not
+  apply `QTextCursor.mergeCharFormat` in `highlightBlock` to "fix" this; it
+  recurses and pollutes undo/modified state). The minimap therefore reads
+  its per-line colour from `block.layout().formats()` via `line_color()`
+  in minimap.py — reading `block.charFormat()` yields an unset foreground
+  that reports as valid black, which painted the preview black-on-dark.
+- **`rehighlight()` emits a spurious `contentsChanged` after the pass** (and
+  bumps the document revision for the pass), and **edits highlight their
+  blocks before emitting `contentsChanged`**. `StellarSyntaxHighlighter`
+  compensates: its `rehighlight()` override suppresses `_mark_dirty` for
+  the pass and adopts the pass revision; `_mark_dirty` ignores signals
+  whose revision is unchanged since the last tokenization; and a genuine
+  change schedules a coalesced deferred `rehighlight()` to repaint blocks
+  that were highlighted from stale spans. Keep these together.
+- **`QPlainTextEdit.setPlainText()` leaves `isModified()` False**, unlike
+  `QTextDocument.setPlainText()`. `CodeEditor.setPlainText()` marks the
+  document modified afterwards; loaders of clean files (e.g.
+  `MainWindow._add_editor`) clear the flag explicitly. This is what makes
+  the session dirty/clean contract hold for buffers built with
+  `setPlainText` as well as for real edits.
+- **Pygments tie-break for `*.sql`**: SQL, Transact-SQL and SQL+Jinja all
+  claim `*.sql`, and with no code to analyse Pygments picks Transact-SQL
+  by class name. `detect_language()` therefore prefers plain `sql` for
+  `*.sql` files; Transact-SQL remains hand-selectable in the status bar.

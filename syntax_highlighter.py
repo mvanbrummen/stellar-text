@@ -10,7 +10,11 @@ The whole document is tokenized in a single Pygments pass and the coloured
 token spans are cached; each QSyntaxHighlighter block then applies only the
 spans that fall inside it.  A dirty flag (set from ``contentsChanged``)
 makes the tokenization run at most once per burst of edits, no matter how
-many blocks Qt decides to re-highlight.
+many blocks Qt decides to re-highlight.  On Qt 6.12.1 ``contentsChanged``
+also fires spuriously after a rehighlight pass and *after* edited blocks
+have already been highlighted, so ``_mark_dirty()`` cross-checks the
+document revision the spans were tokenized from and schedules a deferred
+re-highlight for genuine changes (see ``rehighlight()`` / ``_mark_dirty()``).
 
 Block indices are carried through ``setCurrentBlockState`` /
 ``previousBlockState`` (each block stores its own index), which survives
@@ -27,6 +31,7 @@ from pygments.lexers import (get_lexer_by_name, get_lexer_for_filename,
 from pygments.token import Token
 from pygments.util import ClassNotFound
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor, QSyntaxHighlighter, QTextCharFormat
 
 # --- One Dark palette --------------------------------------------------------
@@ -163,6 +168,12 @@ def detect_language(path: str) -> str:
     if not path:
         return "text"
     basename = os.path.basename(path)
+    # *.sql is claimed by several Pygments lexers (SQL, Transact-SQL and
+    # SQL+Jinja); with no code to analyse, Pygments breaks the tie by lexer
+    # class name and picks Transact-SQL.  Plain SQL is the expected default
+    # for a .sql file — Transact-SQL stays available in the selector.
+    if basename.lower().endswith(".sql"):
+        return "sql"
     for candidate in (basename, basename.lower()):
         try:
             lexer = get_lexer_for_filename(candidate)
@@ -188,6 +199,14 @@ class StellarSyntaxHighlighter(QSyntaxHighlighter):
         # Per-token-type format memo (the palette walk is repeated per pass).
         self._fmt_memo = {}
         self._dirty = True
+        # Document revision the cached spans were tokenized from (see
+        # _mark_dirty); None until the first tokenization.
+        self._tokenized_revision = None
+        # True while an explicit rehighlight() pass is running (see
+        # rehighlight()).
+        self._in_rehighlight = False
+        # True while a deferred rehighlight (see _mark_dirty) is pending.
+        self._rehighlight_scheduled = False
         self._lexer = None
         self._is_plain = True
         self._set_lexer(language)
@@ -218,16 +237,63 @@ class StellarSyntaxHighlighter(QSyntaxHighlighter):
 
     # -- Highlighting ---------------------------------------------------------
 
+    def rehighlight(self):
+        """Run a full highlighting pass, ignoring its contentsChanged.
+
+        Qt 6.12.1 emits contentsChanged after a rehighlight pass even
+        though the text did not change (and bumps the revision for the
+        pass), which would otherwise re-arm _dirty and cost a second
+        tokenization on the next pass.  The emission happens inside
+        this call, so suppress _mark_dirty for its duration and adopt
+        the pass's revision as the tokenized one afterwards."""
+        self._in_rehighlight = True
+        try:
+            super().rehighlight()
+        finally:
+            self._in_rehighlight = False
+        document = self.document()
+        if document is not None:
+            self._tokenized_revision = document.revision()
+
     def _mark_dirty(self):
+        if self._in_rehighlight:
+            return
+        document = self.document()
+        if (document is not None
+                and self._tokenized_revision is not None
+                and document.revision() == self._tokenized_revision):
+            # contentsChanged with no revision change since the last
+            # tokenization: on Qt 6.12.1 rehighlight() emits a spurious
+            # contentsChanged after the highlighting pass, which must not
+            # re-arm the dirty flag (it would cost a second tokenization
+            # on the next pass).  A real edit bumps the revision before
+            # emitting the signal, so it still marks the spans stale.
+            return
         self._dirty = True
+        # Qt 6.12.1 highlights the edited blocks *before* emitting
+        # contentsChanged, so those blocks were just painted from the
+        # stale spans and Qt will not highlight them again.  Schedule a
+        # deferred rehighlight (coalesced to one per burst) to repaint
+        # them from the fresh spans; if a layout-triggered highlightBlock
+        # gets there first and clears _dirty, the timer does nothing.
+        if not self._rehighlight_scheduled:
+            self._rehighlight_scheduled = True
+            QTimer.singleShot(0, self, self._rehighlight_deferred)
+
+    def _rehighlight_deferred(self):
+        self._rehighlight_scheduled = False
+        if self._dirty:
+            self.rehighlight()
 
     def _retokenize(self):
         """Tokenize the whole document and rebuild the span/block caches."""
+        document = self.document()
+        if document is not None:
+            self._tokenized_revision = document.revision()
         self._span_starts = []
         self._span_ends = []
         self._span_fmts = []
         self._block_pos = []
-        document = self.document()
         if document is None or self._is_plain:
             return
         text = document.toPlainText()

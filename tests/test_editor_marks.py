@@ -27,6 +27,17 @@ def wait_for_diff(editor, qapp, timeout=3.0):
     qapp.processEvents()
 
 
+def test_set_plain_text_marks_the_document_modified(editor):
+    # CodeEditor.setPlainText restores the QTextDocument semantics that
+    # Qt 6.12.1's QPlainTextEdit.setPlainText drops: replacing the text
+    # reports the buffer dirty.  Loaders of clean files clear the flag
+    # explicitly afterwards (MainWindow._add_editor does).
+    editor.setPlainText("alpha\n")
+    assert editor.document().isModified()
+    editor.document().setModified(False)
+    assert not editor.document().isModified()
+
+
 def test_clean_file_has_no_marks(editor):
     text = "alpha\nbeta\ngamma\ndelta\n"
     editor.setPlainText(text)
