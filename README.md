@@ -18,7 +18,8 @@ documents, line numbers and Sublime-style syntax highlighting.
   status-bar selector (bottom-right) overrides it at any time
 - Automatic indentation; Tab inserts four spaces
 - Find & replace with wrap-around
-- Unsaved-change detection with save/discard/cancel prompts
+- Unsaved-change detection with save/discard/cancel prompts (empty buffers
+  close without prompting — there is nothing to lose)
 - Status bar with current line and column and the file's character encoding
   (UTF-8, or Latin-1 as a decoding fallback)
 - Configurable font size (Ctrl++ / Ctrl+-)
@@ -142,7 +143,8 @@ Stellar Text keeps your work the way Sublime Text does:
 - Clean buffers are reloaded from disk on restore, so external edits are
   picked up; dirty buffers keep their session copy so no work is ever lost.
 - Closing a single tab (Ctrl+W) still asks before discarding unsaved
-  changes — only quitting the app is prompt-free.
+  changes — only quitting the app is prompt-free.  Empty buffers are the
+  one exception: a tab whose contents are empty closes without a prompt.
 
 The session file location can be overridden with the `STELLAR_SESSION_FILE`
 environment variable.

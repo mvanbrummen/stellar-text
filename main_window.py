@@ -483,6 +483,10 @@ class MainWindow(QMainWindow):
     def _confirm_discard(self, editor: CodeEditor) -> bool:
         if not editor.document().isModified():
             return True
+        if not editor.toPlainText():
+            # An empty buffer holds no content to save or lose (e.g.
+            # everything typed was deleted again), so don't bother asking.
+            return True
         name = os.path.basename(editor.file_path) if editor.file_path \
             else "Untitled"
         answer = QMessageBox.question(

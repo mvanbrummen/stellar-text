@@ -10,6 +10,7 @@ sync with the tab bar.
 import json
 
 import pytest
+from PySide6.QtWidgets import QMessageBox
 
 from session import SessionStore
 
@@ -250,3 +251,44 @@ def test_uncurated_language_gets_a_temporary_combo_entry(window):
     combo = window._syntax_combo
     assert combo.findData("CoffeeScript") >= 0
     assert combo.currentData() == "CoffeeScript"
+
+
+@pytest.fixture
+def record_discard_prompt(monkeypatch):
+    """Stub QMessageBox.question and record every prompt it would show."""
+    asked = []
+
+    def fake_question(*args, **kwargs):
+        asked.append(args)
+        return QMessageBox.StandardButton.Discard
+
+    monkeypatch.setattr(QMessageBox, "question", fake_question)
+    return asked
+
+
+def test_closing_empty_buffer_never_prompts(window, record_discard_prompt):
+    # A buffer that ends up empty (everything typed was deleted again) has
+    # nothing to save or lose, so closing it must not prompt.
+    editor = window._current_editor()
+    editor.insertPlainText("scratch\n")
+    editor.selectAll()
+    editor.insertPlainText("")
+    assert editor.toPlainText() == ""
+    assert editor.document().isModified()
+
+    window.close_tab(window.tabs.currentIndex())
+
+    assert record_discard_prompt == []
+    assert window.tabs.count() == 0
+
+
+def test_closing_modified_buffer_with_content_still_prompts(
+        window, record_discard_prompt):
+    # Non-empty modified buffers keep the save/discard/cancel prompt.
+    editor = window._current_editor()
+    editor.insertPlainText("precious notes\n")
+
+    window.close_tab(window.tabs.currentIndex())
+
+    assert len(record_discard_prompt) == 1
+    assert window.tabs.count() == 0  # the stub answers Discard
