@@ -64,6 +64,7 @@ root on `pythonpath` so plain top-level imports work in tests too.
 | `syntax_highlighter.py` | Pygments-backed highlighter, language list, extension detection |
 | `find_replace.py` | Find & replace dialog |
 | `session.py` | Session save/restore (Sublime-style hot exit) |
+| `version.py` | App version (single source of truth, shown in the About dialog) |
 | `tests/` | pytest suite (offscreen Qt): editor marks, sessions, MainWindow, highlighting |
 
 ## Code conventions

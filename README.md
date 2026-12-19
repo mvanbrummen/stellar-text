@@ -26,8 +26,8 @@ documents, line numbers and Sublime-style syntax highlighting.
 - Application icon on the window, taskbar and desktop menu
 - Sublime-style session persistence: unsaved work survives restarts and
   quitting never prompts to discard changes
-- Help menu with an About dialog: copyright and the technologies behind the
-  editor (Python 3, PySide6, Pygments)
+- Help menu with an About dialog: app version, copyright and the
+  technologies behind the editor (Python 3, PySide6, Pygments)
 
 ## Requirements
 
@@ -197,6 +197,7 @@ stellar-text/
 ├── syntax_highlighter.py   # Pygments-backed highlighting + language list
 ├── find_replace.py         # Find & replace dialog
 ├── session.py              # Session save/restore (Sublime-style hot exit)
+├── version.py              # App version (single source of truth)
 ├── tests/                  # pytest suite (offscreen Qt)
 ├── icons/stellar-text.png  # Application icon
 └── README.md

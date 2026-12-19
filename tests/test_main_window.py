@@ -13,6 +13,7 @@ import pytest
 from PySide6.QtWidgets import QLabel, QMessageBox
 
 from session import SessionStore
+from version import APP_VERSION
 
 
 def test_open_file_sets_baseline_and_save_clears_marks(window, tmp_path):
@@ -309,3 +310,11 @@ def test_about_dialog_lists_copyright_and_technologies(window):
     assert "Copyright © Stellar Text Authors 2026" in texts
     for tech in ("Python", "PySide6", "Pygments"):
         assert tech in texts
+
+
+def test_about_dialog_shows_the_app_version(window):
+    # The version comes from version.py, the single source of truth.
+    dialog = window._about_dialog()
+    texts = " ".join(label.text() for label in dialog.findChildren(QLabel))
+    assert APP_VERSION in texts
+    assert APP_VERSION in dialog.windowTitle()

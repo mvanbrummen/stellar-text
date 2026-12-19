@@ -14,6 +14,7 @@ from minimap import MinimapWidget
 from session import SessionStore
 from syntax_highlighter import (LANGUAGES, detect_language,
                                 display_name_for)
+from version import APP_VERSION
 
 APP_NAME = "Stellar Text"
 
@@ -652,11 +653,12 @@ class MainWindow(QMainWindow):
     def _about_dialog(self) -> QDialog:
         """Build the small modal shown by the Help → About menu option."""
         dialog = QDialog(self)
-        dialog.setWindowTitle(f"About {APP_NAME}")
+        dialog.setWindowTitle(f"About {APP_NAME} {APP_VERSION}")
         dialog.setModal(True)
 
         layout = QVBoxLayout(dialog)
         layout.addWidget(QLabel(f"<h3>{APP_NAME}</h3>"))
+        layout.addWidget(QLabel(f"Version {APP_VERSION}"))
         layout.addWidget(QLabel("Copyright © Stellar Text Authors 2026"))
         layout.addWidget(QLabel(
             "Built with:<br>"

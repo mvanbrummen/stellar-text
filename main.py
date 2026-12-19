@@ -8,6 +8,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from main_window import MainWindow
+from version import APP_VERSION
 
 APP_NAME = "Stellar Text"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +19,7 @@ def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")  # consistent dark menus across platforms
     app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
     if os.path.exists(ICON_PATH):
         app.setWindowIcon(QIcon(ICON_PATH))
     # Lets the desktop shell tie our windows to the installed .desktop entry.
