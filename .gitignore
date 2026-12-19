@@ -8,3 +8,9 @@ __pycache__/
 
 # Test artifacts
 .pytest_cache/
+
+# Packaging artifacts (AppImage builds)
+build/
+dist/
+squashfs-root/
+*.AppImage

@@ -142,6 +142,42 @@ EOF
 The app also sets its window icon and `desktopFileName` at startup, so the
 taskbar and alt-tab entries pick up both the icon and the correct grouping.
 
+`make desktop` automates the steps above (icons into `~/.local/share/icons`,
+a `.desktop` entry into `~/.local/share/applications` pointing at the
+bundled `stellar-text` launcher).
+
+## Packaging (AppImage)
+
+`make appimage` (or `scripts/build-appimage.sh` directly) builds a
+self-contained x86_64 AppImage:
+
+```bash
+make appimage
+./dist/stellar-text-0.1.0-x86_64.AppImage
+```
+
+The build bundles a relocatable CPython
+([python-build-standalone](https://github.com/astral-sh/python-build-standalone)),
+PySide6-Essentials and Pygments — installed with pip into the bundle — plus
+the app source and icons, so the target machine needs no Python or Qt at
+all. PySide6-Essentials is used instead of the full PySide6 because the app
+only needs QtCore/QtGui/QtWidgets; that keeps the AppImage a few hundred MB
+smaller than bundling WebEngine/addons.
+
+Notes:
+
+- Downloads (standalone CPython and appimagetool) are cached under
+  `build/cache/`, so repeat builds are fast; `make clean` removes them.
+- The script smoke-tests both the bundle and the finished AppImage
+  (headless) before reporting success; logs land in `build/`.
+- `scripts/build-appimage.sh --with-tests` additionally runs the pytest
+  suite against the bundled interpreter before packaging.
+- The PySide6 wheels are `manylinux_2_34`, so the AppImage needs a
+  reasonably modern glibc — fine on CachyOS/Arch and other current distros.
+- ImageMagick (`magick`) generates the icon sizes when available.
+- The bundled versions are pinned at the top of `scripts/build-appimage.sh`
+  (PySide6 6.12.1, Pygments 2.21.0); bump them in step with the dev venv.
+
 ## Session persistence
 
 Stellar Text keeps your work the way Sublime Text does:
@@ -216,5 +252,8 @@ stellar-text/
 ├── version.py              # App version (single source of truth)
 ├── tests/                  # pytest suite (offscreen Qt)
 ├── icons/                  # Application icon + monochrome menu icons (SVG)
+├── scripts/
+│   └── build-appimage.sh   # AppImage builder (bundled CPython + PySide6)
+├── Makefile                # Developer tasks: venv, run, test, appimage, …
 └── README.md
 ```

@@ -6,8 +6,9 @@ Guidance for AI agents working in this repository.
 
 Stellar Text is a lightweight, dark-themed Linux text editor in the style of
 Sublime Text. Python 3 + PySide6 (Qt for Python) with Pygments for syntax
-highlighting. There is no packaging or install step — it is run straight
-from this directory.
+highlighting. There is no packaging or install step for development — it is
+run straight from this directory. An optional self-contained AppImage build
+lives in `scripts/build-appimage.sh` (see Packaging below).
 
 ## Running and verifying
 
@@ -47,6 +48,27 @@ Useful checks before declaring done:
 .venv/bin/python -m pytest
 ```
 
+The same flows are wired up as `make` targets: `make venv`, `make run`,
+`make test`, `make check` (py_compile + pytest), `make desktop` (user-level
+icon + .desktop entry), `make clean`.
+
+## Packaging
+
+`make appimage` runs `scripts/build-appimage.sh`, which bundles a
+relocatable CPython (python-build-standalone) + PySide6-Essentials +
+Pygments + the app source into `dist/stellar-text-<version>-x86_64.AppImage`
+via appimagetool. Downloads are cached in `build/cache/` (removed by
+`make clean`); the script smoke-tests the bundle and the finished AppImage
+headless before succeeding. `--with-tests` runs the pytest suite against
+the bundled interpreter first. Notes:
+
+- PySide6/Pygments versions are pinned at the top of the script — keep them
+  in step with the dev venv when bumping.
+- The app only imports QtCore/QtGui/QtWidgets, so the build uses
+  PySide6-Essentials, not the full PySide6 (skips WebEngine/addons).
+- `main.py`/`main_window.py` resolve `icons/` relative to themselves — the
+  bundle copies the whole source tree + `icons/` together; don't split them.
+
 ## Layout
 
 Flat layout, one module per concern, no package structure. Imports are
@@ -67,6 +89,8 @@ root on `pythonpath` so plain top-level imports work in tests too.
 | `session.py` | Session save/restore (Sublime-style hot exit) |
 | `version.py` | App version (single source of truth, shown in the About dialog) |
 | `tests/` | pytest suite (offscreen Qt): editor marks, sessions, MainWindow, highlighting |
+| `Makefile` | Developer tasks: venv, run, test, check, appimage, desktop, clean |
+| `scripts/build-appimage.sh` | AppImage builder: bundled CPython + PySide6-Essentials + app source |
 
 ## Code conventions
 
