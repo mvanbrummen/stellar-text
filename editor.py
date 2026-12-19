@@ -18,6 +18,9 @@ from syntax_highlighter import StellarSyntaxHighlighter
 
 # --- Colour palette (Sublime-ish dark) -------------------------------------
 EDITOR_BG = QColor("#1e2127")
+# The inactive side of a split window gets a slightly darker background so
+# the two panes read as separate (Sublime-style); see pane.py.
+INACTIVE_EDITOR_BG = QColor("#181b21")
 EDITOR_FG = QColor("#f8f8f2")
 SELECTION_BG = QColor("#3e4451")
 CURRENT_LINE_BG = QColor("#262b34")

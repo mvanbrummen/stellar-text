@@ -11,7 +11,11 @@ import os
 import tempfile
 
 APP_ID = "stellar-text"
-SESSION_VERSION = 1
+# Version 2 lets tab entries carry a "pane" index (which side of a split
+# window the tab lives in); version-1 files are flat single-pane sessions
+# and still load unchanged (the version field is informational — load()
+# never checked it, and still doesn't).
+SESSION_VERSION = 2
 
 
 def default_session_path() -> str:

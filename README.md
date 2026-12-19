@@ -7,6 +7,12 @@ documents, line numbers and Sublime-style syntax highlighting.
 ## Features
 
 - Tabbed editing with multiple open documents
+- Split view (View → Vertical Split): side-by-side panes, each with its
+  own tabs, line-number gutter and minimap, opened with a fresh empty
+  tab — click a side to make it the active pane (status bar, title and
+  find/replace follow it); closing a side's last tab closes that side,
+  and View → Single Pane joins every pane back into one (no tab is
+  ever lost by joining)
 - Double-click empty tab-bar space to open a new tab (Sublime-style)
 - Sublime-style tab naming for unsaved buffers: the tab follows the first
   line of text (truncated), and the file name takes over once saved
@@ -234,7 +240,8 @@ Stellar Text keeps your work the way Sublime Text does:
   and again when the window closes.
 - On the next launch the session is restored: tabs, contents, dirty
   markers, caret positions, syntax language, file encoding and the active
-  tab.
+  tab. The split layout is restored too — every tab remembers which pane
+  it lives in, plus which pane was active.
 - Quitting (Ctrl+Q or the window close button) never asks to discard
   changes — they are persisted, not lost.
 - Clean buffers are reloaded from disk on restore, so external edits are
@@ -283,6 +290,8 @@ Sublime-inspired One Dark colour scheme.
 | Ctrl+A          | Select all           |
 | Ctrl++ or Ctrl+=| Increase font size   |
 | Ctrl+-          | Decrease font size   |
+| Alt+Shift+2     | Vertical split (fresh tab in a new pane beside the active one) |
+| Alt+Shift+1     | Single pane (join all panes back into one) |
 
 ## Project layout
 
@@ -290,6 +299,7 @@ Sublime-inspired One Dark colour scheme.
 stellar-text/
 ├── main.py                 # Application entry point
 ├── main_window.py          # Main window, menus, tabs, file operations
+├── pane.py                 # One split side: tab bar + stacked editors + minimap
 ├── editor.py               # Code editor widget (gutter, highlight line, indenting)
 ├── minimap.py              # Right-side overview ruler with draggable overlay
 ├── syntax_highlighter.py   # Pygments-backed highlighting + language list

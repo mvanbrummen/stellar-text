@@ -2,16 +2,17 @@
 
 import os
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QIcon, QKeySequence
-from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout,
-                               QLabel, QMainWindow, QMessageBox, QPushButton,
-                               QStackedWidget, QTabBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QLabel,
+                               QMainWindow, QMessageBox, QPushButton,
+                               QSplitter, QStackedWidget, QVBoxLayout)
 
 from commenting import toggle_comment
 from editor import CodeEditor
 from find_replace import FindReplaceDialog
-from minimap import MINIMAP_WIDTH, MinimapWidget
+from minimap import MINIMAP_WIDTH
+from pane import EditorPane, NewTabTabBar
 from session import SessionStore
 from syntax_highlighter import (LANGUAGES, detect_language,
                                 display_name_for)
@@ -27,8 +28,11 @@ def _menu_icon(name: str) -> QIcon:
     return QIcon(os.path.join(ICON_DIR, name + ".svg"))
 
 STYLESHEET = """
-QMainWindow, QStackedWidget {
+QMainWindow, QSplitter, QStackedWidget {
     background: #1e2127;
+}
+QSplitter::handle {
+    background: #101216;
 }
 QTabBar {
     background: #171a20;
@@ -146,6 +150,11 @@ def _encoding_display(codec: str) -> str:
 # naming for unsaved files); longer lines are truncated with an ellipsis.
 MAX_TAB_TITLE_CHARS = 32
 
+# Most panes a session file may describe.  Caps a corrupt or hand-edited
+# "pane" index (e.g. 999999) so startup cannot spin up an endless row of
+# panes; tabs beyond the cap fall back to the active pane.
+MAX_PANES = 16
+
 
 def _tab_title_from_content(editor: CodeEditor) -> str:
     """Sublime-style tab name for an unsaved buffer: its first non-empty
@@ -164,21 +173,6 @@ def _tab_title_from_content(editor: CodeEditor) -> str:
     return ""
 
 
-class NewTabTabBar(QTabBar):
-    """Tab bar that opens a new tab when its empty space is double-clicked
-    (Sublime Text behaviour).  Double-clicks on an existing tab are left to
-    the default QTabBar handling."""
-
-    new_tab_requested = Signal()
-
-    def mouseDoubleClickEvent(self, event):
-        if self.tabAt(event.position().toPoint()) < 0:
-            self.new_tab_requested.emit()
-            event.accept()
-        else:
-            super().mouseDoubleClickEvent(event)
-
-
 class MainWindow(QMainWindow):
 
     def __init__(self):
@@ -187,35 +181,12 @@ class MainWindow(QMainWindow):
         self.resize(1000, 700)
         self.setStyleSheet(STYLESHEET)
 
-        # Tab bar spans the full width at the top; below it sits the page
-        # area with the minimap (overview ruler) on the right, like
-        # Sublime Text.  Double-clicking empty tab-bar space opens a new
-        # tab, Sublime-style.
-        self.tabs = NewTabTabBar()
-        self.tabs.setExpanding(False)
-        self.tabs.setTabsClosable(True)
-        self.tabs.setMovable(True)
-        self.tabs.setDocumentMode(True)
-        self.tabs.setUsesScrollButtons(True)
-        self.tabs.tabCloseRequested.connect(self.close_tab)
-        self.tabs.currentChanged.connect(self._tab_changed)
-        self.tabs.new_tab_requested.connect(self.new_file)
-
-        self._pages = QStackedWidget()
-
-        self._minimap = MinimapWidget()
-        central = QWidget()
-        vbox = QVBoxLayout(central)
-        vbox.setContentsMargins(0, 0, 0, 0)
-        vbox.setSpacing(0)
-        vbox.addWidget(self.tabs)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
-        row.addWidget(self._pages, 1)
-        row.addWidget(self._minimap)
-        vbox.addLayout(row)
-        self.setCentralWidget(central)
+        # The central widget is a horizontal QSplitter of EditorPanes
+        # (one side of a split window each; see pane.py).  ``tabs`` and
+        # ``_pages`` below are compatibility properties delegating to the
+        # active pane, so existing single-pane call sites keep working.
+        self._panes: list[EditorPane] = []
+        self._active_pane: EditorPane | None = None
 
         self._find_dialog = FindReplaceDialog(self)
 
@@ -255,8 +226,17 @@ class MainWindow(QMainWindow):
         # Guard against re-entrancy while the combo is synced programmatically.
         self._syncing_syntax = False
 
+        # Actions/menus must exist before the first pane: _add_pane()
+        # updates the Single Pane action's enabled state.
         self._create_actions()
         self._create_menus()
+
+        self._splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._splitter.setHandleWidth(2)
+        self._splitter.setChildrenCollapsible(False)
+        self.setCentralWidget(self._splitter)
+        self._active_pane = self._add_pane(0)
+        self._active_pane.set_active(True)
 
         # Sublime-style session persistence: open tabs (including unsaved
         # buffers) are saved to disk periodically and on exit, then restored
@@ -266,11 +246,180 @@ class MainWindow(QMainWindow):
         self._session_timer.setSingleShot(True)
         self._session_timer.setInterval(1500)
         self._session_timer.timeout.connect(self._save_session_now)
-        self.tabs.currentChanged.connect(self._schedule_session_save)
 
         if not self.restore_session():
             # No saved session: start with a single empty document.
             self.new_file()
+
+    # -- Compatibility shims ---------------------------------------------------
+    # ``tabs`` / ``_pages`` used to be the window's own widgets; they now
+    # delegate to the active pane, so every existing call site (and test)
+    # keeps working unchanged in single-pane mode and means "the pane the
+    # user is working in" in split mode.
+
+    @property
+    def tabs(self) -> NewTabTabBar:      # active pane's tab bar
+        return self._active_pane.tabs
+
+    @property
+    def _pages(self) -> QStackedWidget:  # active pane's editor stack
+        return self._active_pane.stack
+
+    @property
+    def _minimap(self):                  # active pane's minimap
+        return self._active_pane.minimap
+
+    # -- Panes -----------------------------------------------------------------
+
+    def _add_pane(self, index: int = None) -> EditorPane:
+        """Create a pane, wire its signals and insert it at *index*."""
+        pane = EditorPane()
+        pane.activated.connect(
+            lambda pane=pane: self._activate_pane(pane))
+        pane.current_changed.connect(self._schedule_session_save)
+        pane.current_changed.connect(
+            lambda index, pane=pane: self._on_pane_tab_changed(pane, index))
+        pane.tab_close_requested.connect(
+            lambda index, pane=pane: self._close_tab(pane, index))
+        pane.new_tab_requested.connect(
+            lambda pane=pane: self._new_tab_in_pane(pane))
+        if index is None:
+            index = len(self._panes)
+        index = max(0, min(index, len(self._panes)))
+        self._panes.insert(index, pane)
+        self._splitter.insertWidget(index, pane)
+        if self._active_pane is None:
+            self._active_pane = pane
+        self._update_view_actions()
+        return pane
+
+    def _remove_pane(self, pane: EditorPane):
+        """Remove *pane* from the splitter.  Guards: the pane must be
+        tracked and must not be the active pane."""
+        if pane not in self._panes or pane is self._active_pane:
+            return
+        self._panes.remove(pane)
+        # QSplitter has no removeWidget(); reparenting detaches the pane
+        # from the splitter synchronously (deleteLater alone would leave
+        # it counted until the deferred deletion runs).
+        pane.setParent(None)
+        pane.deleteLater()
+        self._update_view_actions()
+
+    def _activate_pane(self, pane: EditorPane):
+        """Make *pane* the active pane and refresh the global UI."""
+        if pane is self._active_pane or pane not in self._panes:
+            return
+        old = self._active_pane
+        self._active_pane = pane
+        if old is not None:
+            old.set_active(False)
+        pane.set_active(True)
+        self._update_title()
+        self._update_status_bar()
+        self._update_encoding_label()
+        self._sync_syntax_combo()
+        # Keep an open find/replace bar bound to the active editor; hide
+        # it when the new pane is empty (a bar typing into a hidden
+        # editor would be worse than none).
+        if self._find_dialog.isVisible():
+            editor = self._current_editor()
+            if editor is not None:
+                self._find_dialog.set_editor(editor)
+            else:
+                self._find_dialog.hide()
+        self._schedule_session_save()
+
+    def _on_pane_tab_changed(self, pane: EditorPane, index: int):
+        """Re-sync *pane*'s stack (idempotent; the close path relies on
+        it), then refresh the global UI only if this is the active pane."""
+        pane.set_current_index(index)
+        if pane is not self._active_pane:
+            return
+        self._update_title()
+        self._update_status_bar()
+        self._update_encoding_label()
+        self._sync_syntax_combo()
+        # Keep an open find/replace bar bound to the newly focused editor.
+        if self._find_dialog.isVisible():
+            editor = self._current_editor()
+            if editor is not None:
+                self._find_dialog.set_editor(editor)
+            else:
+                self._find_dialog.hide()
+
+    def _pane_containing(self, editor: CodeEditor) -> EditorPane | None:
+        """The pane holding *editor*, or None if it is in no pane."""
+        for pane in self._panes:
+            if pane.stack.indexOf(editor) >= 0:
+                return pane
+        return None
+
+    def _pane_at(self, pane_index) -> EditorPane:
+        """Pane by index, falling back to the active pane for anything
+        invalid (older session files lack the field)."""
+        if isinstance(pane_index, int) and not isinstance(pane_index, bool) \
+                and 0 <= pane_index < len(self._panes):
+            return self._panes[pane_index]
+        return self._active_pane
+
+    def _new_tab_in_pane(self, pane: EditorPane):
+        """New-tab request from *pane*'s tab bar: activate that pane
+        first, then open the tab there.  (A real double-click activates
+        via the pane's event filter on the preceding press anyway; this
+        also covers a double-click delivered straight to the tab bar.)"""
+        self._activate_pane(pane)
+        self.new_file()
+
+    def _split_pane(self):
+        """View → Vertical Split: split the active pane; the new pane
+        starts with a fresh empty tab and becomes active (and focused).
+        Repeatable — each call adds a pane with its own new tab."""
+        index = self._splitter.indexOf(self._active_pane)
+        sizes = self._splitter.sizes()                    # BEFORE inserting
+        active_size = sizes[index] if index < len(sizes) else 0
+        pane = self._add_pane(index + 1)
+        # The active pane and the new pane share its width evenly; other
+        # panes keep theirs. Before the window is laid out (sizes all 0),
+        # an even split applies instead.
+        if active_size > 0:
+            right = active_size // 2
+            new_sizes = (sizes[:index] + [active_size - right, right]
+                         + sizes[index + 1:])
+        else:
+            new_sizes = [1] * len(self._panes)
+        self._splitter.setSizes(new_sizes)
+        # Show a new empty tab in the new pane rather than an empty pane.
+        editor = self._add_editor(pane=pane)
+        self._activate_pane(pane)
+        editor.setFocus()
+        self._schedule_session_save()
+
+    def _merge_panes(self):
+        """View → Single Pane: join every pane into the active one. No tab
+        is ever lost; the active pane keeps its current tab."""
+        if len(self._panes) <= 1:
+            return
+        target = self._active_pane
+        remembered = target.current_editor()
+        for pane in list(self._panes):
+            if pane is target:
+                continue
+            while pane.stack.count():
+                editor = pane.stack.widget(0)
+                title = pane.tabs.tabText(0)
+                pane.remove_tab(0)          # uninstalls the old filter
+                target.add_tab(editor, title)  # reparents + installs new filter
+            self._remove_pane(pane)
+        if remembered is not None:
+            index = target.stack.indexOf(remembered)
+            if index >= 0:
+                target.tabs.setCurrentIndex(index)
+        self._schedule_session_save()
+
+    def _update_view_actions(self):
+        """Keep the Single Pane action enabled only in split mode."""
+        self.act_single_pane.setEnabled(len(self._panes) > 1)
 
     # -- Menu / actions ------------------------------------------------------
 
@@ -338,6 +487,11 @@ class MainWindow(QMainWindow):
                                    self._zoom_out,
                                    icon=_menu_icon("zoom_out"))
 
+        self.act_vertical_split = action("Vertical Split", "Alt+Shift+2",
+                                         self._split_pane)
+        self.act_single_pane = action("Single Pane", "Alt+Shift+1",
+                                      self._merge_panes)
+
         self.act_about = action("About", None, self.show_about,
                                 icon=_menu_icon("about"))
 
@@ -364,6 +518,8 @@ class MainWindow(QMainWindow):
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_zoom_in, self.act_zoom_out])
+        view_menu.addSeparator()
+        view_menu.addActions([self.act_vertical_split, self.act_single_pane])
 
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(self.act_about)
@@ -371,7 +527,9 @@ class MainWindow(QMainWindow):
     # -- Editor helpers ------------------------------------------------------
 
     def _current_editor(self):
-        return self._pages.currentWidget()
+        if self._active_pane is None:
+            return None
+        return self._active_pane.current_editor()
 
     def _call_editor(self, method_name: str):
         editor = self._current_editor()
@@ -391,7 +549,7 @@ class MainWindow(QMainWindow):
             toggle_comment(editor)
 
     def _add_editor(self, content: str = "", path: str = None,
-                    title: str = None) -> CodeEditor:
+                    title: str = None, pane: EditorPane = None) -> CodeEditor:
         editor = CodeEditor()
         editor.setPlainText(content)
         editor.document().setModified(False)
@@ -415,13 +573,16 @@ class MainWindow(QMainWindow):
                 # line of text; an empty one falls back to Untitled-n.
                 title = _tab_title_from_content(editor) \
                     or self._next_untitled_name()
-        index = self._pages.addWidget(editor)
-        self.tabs.addTab(title)
-        self.tabs.setCurrentIndex(index)
+        pane = pane if pane is not None else self._active_pane
+        pane.add_tab(editor, title)
         return editor
 
     def _next_untitled_name(self) -> str:
-        used = {self.tabs.tabText(i) for i in range(self.tabs.count())}
+        # Untitled-n numbering is global across panes, so two panes never
+        # produce the same name (Sublime-style).
+        used = {pane.tabs.tabText(i)
+                for pane in self._panes
+                for i in range(pane.tabs.count())}
         number = 1
         while f"Untitled-{number}" in used:
             number += 1
@@ -437,28 +598,20 @@ class MainWindow(QMainWindow):
         """
         if editor.file_path:
             return
-        index = self._pages.indexOf(editor)
-        if index < 0 or index >= self.tabs.count():
+        # Rename the tab in the editor's own pane — an editor in an
+        # inactive pane is not in the active pane's stack at all.
+        pane = self._pane_containing(editor)
+        if pane is None:
+            return
+        index = pane.stack.indexOf(editor)
+        if index < 0 or index >= pane.tabs.count():
             return
         title = _tab_title_from_content(editor) or self._next_untitled_name()
-        if self.tabs.tabText(index) != title:
-            self.tabs.setTabText(index, title)
-            # The window title mirrors the current tab's name.
-            self._update_title()
-
-    def _tab_changed(self, _index):
-        # Keep the page stack in sync with the tab bar, then refresh UI.
-        self._pages.setCurrentIndex(_index)
-        self._update_title()
-        self._update_status_bar()
-        self._update_encoding_label()
-        self._minimap.set_editor(self._current_editor())
-        self._sync_syntax_combo()
-        # Keep an open find/replace bar bound to the newly focused editor.
-        if self._find_dialog.isVisible():
-            editor = self._current_editor()
-            if editor is not None:
-                self._find_dialog.set_editor(editor)
+        if pane.tabs.tabText(index) != title:
+            pane.tabs.setTabText(index, title)
+            # The window title mirrors the active pane's current tab name.
+            if pane is self._active_pane:
+                self._update_title()
 
     def _update_title(self):
         editor = self._current_editor()
@@ -568,8 +721,12 @@ class MainWindow(QMainWindow):
         if not path:
             return
         editor.file_path = path
-        self.tabs.setTabText(self._pages.indexOf(editor),
-                             os.path.basename(path))
+        # The tab lives in the editor's own pane, which may be inactive.
+        pane = self._pane_containing(editor)
+        if pane is not None:
+            index = pane.stack.indexOf(editor)
+            if index >= 0:
+                pane.tabs.setTabText(index, os.path.basename(path))
         self._write_file(editor)
 
     def _write_file(self, editor: CodeEditor):
@@ -582,10 +739,13 @@ class MainWindow(QMainWindow):
         editor.document().setModified(False)
         # The file on disk is utf-8 after a save, so the status bar follows.
         editor.encoding = "utf-8"
-        self._update_encoding_label()
         # The saved text is the new baseline: the modified-line marks clear.
         editor.set_baseline_text(editor.toPlainText())
-        self._update_title()
+        # Title/encoding reflect the active pane only; saving an editor in
+        # an inactive pane must not hijack them.
+        if editor is self._current_editor():
+            self._update_encoding_label()
+            self._update_title()
         self._schedule_session_save()
 
     def _file_error(self, path: str, exc: OSError):
@@ -597,22 +757,64 @@ class MainWindow(QMainWindow):
     def close_current_tab(self):
         index = self.tabs.currentIndex()
         if index >= 0:
-            self.close_tab(index)
+            self._close_tab(self._active_pane, index)
 
     def close_tab(self, index: int):
-        editor = self._pages.widget(index)
+        # Targets the active pane (kept for existing callers/tests).
+        if self._active_pane is not None:
+            self._close_tab(self._active_pane, index)
+
+    def _fallback_pane(self, pane: EditorPane) -> EditorPane | None:
+        """The pane to activate when *pane* goes away: the nearest
+        neighbouring pane that still has tabs, preferring the left;
+        falling back to the nearest neighbour when none has tabs."""
+        if pane not in self._panes:
+            return None
+        index = self._panes.index(pane)
+        # Left neighbours nearest-first, then right neighbours.  (Slicing
+        # with index - 1 would wrap to the last pane when index is 0.)
+        candidates = self._panes[:index][::-1] + self._panes[index + 1:]
+        for candidate in candidates:
+            if candidate.stack.count():
+                return candidate
+        return candidates[0] if candidates else None
+
+    def _close_tab(self, pane: EditorPane, index: int):
+        """Close tab *index* of *pane* — works for an inactive pane too,
+        without activating it.  Global UI is refreshed only when the
+        closed pane is the active one (via _on_pane_tab_changed).
+
+        Closing a pane's last tab closes the whole pane (the split
+        collapses back), unless it is the only pane left — a window
+        with no panes at all would have nowhere to put new tabs."""
+        if pane is None or index < 0 or index >= pane.stack.count():
+            return
+        editor = pane.stack.widget(index)
         if editor is None:
             return
         if not self._confirm_discard(editor):
             return
-        self.tabs.removeTab(index)
-        self._pages.removeWidget(editor)
+        closes_pane = pane.stack.count() == 1 and len(self._panes) > 1
+        was_active = pane is self._active_pane
+        if closes_pane and was_active:
+            # Activate the fallback pane *before* removing the tab/pane,
+            # so the title/status/find bar settle on it directly and
+            # _remove_pane's not-the-active-pane guard passes.
+            fallback = self._fallback_pane(pane)
+            if fallback is not None:
+                self._activate_pane(fallback)
+        pane.remove_tab(index)
         editor.deleteLater()
-        # removeTab() may have fired currentChanged() while the page stack
-        # was still out of sync, so re-sync both widgets afterwards.
-        new_index = self.tabs.currentIndex()
-        self._pages.setCurrentIndex(new_index)
-        self._tab_changed(new_index)
+        if closes_pane:
+            self._remove_pane(pane)
+            if was_active:
+                current = self._current_editor()
+                if current is not None:
+                    current.setFocus()
+        else:
+            # removeTab() may have fired currentChanged() while the page stack
+            # was still out of sync, so re-sync both widgets afterwards.
+            self._on_pane_tab_changed(pane, pane.tabs.currentIndex())
         # The closed tab must not come back on the next launch.
         self._schedule_session_save()
 
@@ -633,8 +835,13 @@ class MainWindow(QMainWindow):
             | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save)
         if answer == QMessageBox.StandardButton.Save:
-            self._pages.setCurrentWidget(editor)
-            self.save_file()
+            # Save this editor directly: it may live in an inactive pane,
+            # where switching the active pane's current widget (the old
+            # trick) would save the wrong buffer.
+            if editor.file_path:
+                self._write_file(editor)
+            else:
+                self._save_as(editor)
             # If the save was cancelled or failed, treat as not confirmed.
             return not editor.document().isModified()
         if answer == QMessageBox.StandardButton.Discard:
@@ -650,54 +857,94 @@ class MainWindow(QMainWindow):
 
     # -- Session persistence -------------------------------------------------
 
-    def _schedule_session_save(self):
+    def _schedule_session_save(self, *_args):
         # Coalesce bursts of edits into a single write shortly after the
         # user stops typing; closeEvent() always saves immediately.
-        self._session_timer.start()
+        # Pane signals can fire before the timer exists (pane tab changes
+        # during early construction); a missing timer is not an error.
+        timer = getattr(self, "_session_timer", None)
+        if timer is not None:
+            timer.start()
 
     def _save_session_now(self):
         self._session.save(self._session_state())
 
     def _session_state(self) -> dict:
-        """Snapshot every open tab: file, content, dirty flag and cursor."""
+        """Snapshot every open tab in every pane: file, content, dirty
+        flag, cursor and the index of the pane it lives in."""
         tabs = []
-        for index in range(self._pages.count()):
-            editor = self._pages.widget(index)
-            cursor = editor.textCursor()
-            tabs.append({
-                "path": editor.file_path,
-                # Untitled tabs keep their generated name across restarts.
-                "title": None if editor.file_path
-                else self.tabs.tabText(index),
-                "content": editor.toPlainText(),
-                "modified": editor.document().isModified(),
-                "cursor": [cursor.blockNumber(), cursor.columnNumber()],
-                "syntax": editor.syntax_language,
-                "encoding": editor.encoding,
-            })
-        return {"tabs": tabs, "active": max(self.tabs.currentIndex(), 0)}
+        active = 0
+        active_pane = 0
+        for pane_index, pane in enumerate(self._panes):
+            if pane is self._active_pane:
+                active = max(pane.tabs.currentIndex(), 0)
+                active_pane = pane_index
+            for index in range(pane.stack.count()):
+                editor = pane.stack.widget(index)
+                cursor = editor.textCursor()
+                tabs.append({
+                    "path": editor.file_path,
+                    # Untitled tabs keep their generated name across restarts.
+                    "title": None if editor.file_path
+                    else pane.tabs.tabText(index),
+                    "content": editor.toPlainText(),
+                    "modified": editor.document().isModified(),
+                    "cursor": [cursor.blockNumber(), cursor.columnNumber()],
+                    "syntax": editor.syntax_language,
+                    "encoding": editor.encoding,
+                    "pane": pane_index,
+                })
+        return {"tabs": tabs, "active": active, "active_pane": active_pane}
 
     def restore_session(self) -> bool:
-        """Rebuild the tabs from the saved session. Returns False when no
-        session file exists (or it is unreadable), so the caller can start
-        fresh instead."""
+        """Rebuild the tabs (into their panes) from the saved session.
+        Returns False when no session file exists (or it is unreadable),
+        so the caller can start fresh instead."""
         state = self._session.load()
         if state is None:
             return False
-        for entry in state.get("tabs", []):
-            if not isinstance(entry, dict):
-                continue
+        entries = [entry for entry in state.get("tabs", [])
+                   if isinstance(entry, dict)]
+        # The pane count comes from the highest tab pane index found,
+        # capped so a corrupt/hand-edited value cannot spin up an endless
+        # pane row at startup.  Flat version-1 sessions (no "pane" field)
+        # yield one pane, exactly as before.
+        pane_count = 1
+        for entry in entries:
+            pane_index = entry.get("pane", 0)
+            if isinstance(pane_index, int) \
+                    and not isinstance(pane_index, bool) and pane_index >= 0:
+                pane_count = max(pane_count, pane_index + 1)
+        # An empty trailing pane that was active (its tabs were closed,
+        # then the window quit) has no tabs to derive a count from; the
+        # active pane index still recreates it.
+        active_pane_index = state.get("active_pane", 0)
+        if isinstance(active_pane_index, int) \
+                and not isinstance(active_pane_index, bool) \
+                and active_pane_index >= 0:
+            pane_count = max(pane_count, active_pane_index + 1)
+        pane_count = min(pane_count, MAX_PANES)
+        for index in range(1, pane_count):
+            self._add_pane(index)
+        for entry in entries:
             try:
-                self._restore_tab(entry)
+                self._restore_tab(entry,
+                                  pane=self._pane_at(entry.get("pane", 0)))
             except Exception:
                 # A malformed entry must never break startup.
                 continue
+        # Restore the active tab within the active pane, then activate
+        # that pane (which also fixes title/status/encoding/syntax).
+        target = self._pane_at(state.get("active_pane", 0))
         active = state.get("active", 0)
-        if isinstance(active, int) and 0 <= active < self.tabs.count():
-            self.tabs.setCurrentIndex(active)
+        if isinstance(active, int) and not isinstance(active, bool) \
+                and 0 <= active < target.tabs.count():
+            target.tabs.setCurrentIndex(active)
+        self._activate_pane(target)
         return True
 
-    def _restore_tab(self, entry: dict) -> CodeEditor:
+    def _restore_tab(self, entry: dict,
+                     pane: EditorPane = None) -> CodeEditor:
         path = entry.get("path")
         modified = bool(entry.get("modified"))
         content = entry.get("content")
@@ -720,10 +967,14 @@ class MainWindow(QMainWindow):
                 # the session copy wins so no work is ever lost.
                 modified = True
         title = None if path else entry.get("title")
-        editor = self._add_editor(content, path, title=title)
+        editor = self._add_editor(content, path, title=title, pane=pane)
         editor.document().setModified(modified)
         editor.encoding = encoding
-        self._update_encoding_label()
+        # The status bar reflects the active pane; restoring into an
+        # inactive pane must not point it at this buffer (the final
+        # _activate_pane() in restore_session() fixes it up).
+        if editor is self._current_editor():
+            self._update_encoding_label()
         # The gutter's modified-line marks compare the buffer against the
         # file on disk (if it still exists); unsaved buffers get no marks.
         editor.set_baseline_text(disk_content)
@@ -734,7 +985,8 @@ class MainWindow(QMainWindow):
         syntax = entry.get("syntax")
         if isinstance(syntax, str):
             editor.set_syntax_language(syntax)
-            self._sync_syntax_combo()
+            if editor is self._current_editor():
+                self._sync_syntax_combo()
 
         # Restore the caret position saved with the buffer.
         line, col = entry.get("cursor") or [0, 0]

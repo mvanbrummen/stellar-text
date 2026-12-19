@@ -44,7 +44,7 @@ Useful checks before declaring done:
 
 ```bash
 .venv/bin/python -m py_compile main.py main_window.py editor.py minimap.py \
-    syntax_highlighter.py commenting.py find_replace.py session.py
+    syntax_highlighter.py commenting.py find_replace.py session.py pane.py
 .venv/bin/python -m pytest
 ```
 
@@ -104,7 +104,8 @@ root on `pythonpath` so plain top-level imports work in tests too.
 | File | Role |
 |------|------|
 | `main.py` | Entry point: QApplication, Fusion style, window icon |
-| `main_window.py` | MainWindow: tabs, page stack, menus, file ops, session wiring, stylesheet |
+| `main_window.py` | MainWindow: splitter of panes, menus, file ops, session wiring, stylesheet; `tabs`/`_pages` delegate to the active pane |
+| `pane.py` | `EditorPane`: one split side — own tab bar (`NewTabTabBar`), stacked editors and minimap; click-to-activate + inactive styling |
 | `editor.py` | `CodeEditor` (QPlainTextEdit): gutter, current-line highlight, indentation, font zoom |
 | `minimap.py` | Right-side overview ruler with draggable viewport overlay |
 | `syntax_highlighter.py` | Pygments-backed highlighter, language list, extension detection |
@@ -137,7 +138,10 @@ root on `pythonpath` so plain top-level imports work in tests too.
   unsaved buffers are persisted and restored. Clean buffers reload from disk
   on restore; dirty buffers keep the session copy. Session writes are atomic
   (temp file + `os.replace`) and a failing save must never crash the app.
-  Malformed session entries are skipped, never fatal to startup.
+  Malformed session entries are skipped, never fatal to startup. The session
+  format (version 2) records each tab's pane index plus the active pane;
+  flat version-1 sessions (no pane fields) restore into a single pane, and
+  the pane count on restore is capped (`MAX_PANES`) against corrupt values.
 - **Highlighting design** (syntax_highlighter.py): one Pygments pass per edit
   burst (dirty flag), spans cached and applied per block, block index carried
   through `setCurrentBlockState`/`previousBlockState`. Files over
@@ -146,9 +150,13 @@ root on `pythonpath` so plain top-level imports work in tests too.
 - **Language keys**: languages are stored and persisted as Pygments aliases
   (or lexer names for non-curated ones). The status-bar combo has a
   re-entrancy guard (`_syncing_syntax`) — keep it when touching combo sync.
-- **Tab close ordering** (main_window.py `close_tab`): `removeTab()` can fire
-  `currentChanged` while the page stack is out of sync; the explicit re-sync
-  after removal is intentional.
+- **Tab close ordering** (`EditorPane.remove_tab` in pane.py, driven by
+  main_window.py `_close_tab`): `removeTab()` can fire `currentChanged`
+  while the page stack is out of sync; removing the bar tab first and the
+  explicit re-sync after removal are intentional. Closing a tab works in
+  an inactive pane too, without activating it. Closing a pane's last tab
+  closes the whole pane (split collapses; the nearest tabbed neighbour
+  becomes active) — unless it is the only pane, which stays empty.
 - Editor behaviour: Tab inserts 4 spaces, Enter auto-indents (handled in
   `CodeEditor.keyPressEvent`); line numbers live in a separate
   `LineNumberArea` widget whose width is driven by `line_number_area_width()`.

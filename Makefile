@@ -11,7 +11,7 @@
 
 PYTHON  := .venv/bin/python
 PYFILES := main.py main_window.py editor.py minimap.py syntax_highlighter.py \
- commenting.py find_replace.py session.py version.py
+ commenting.py find_replace.py session.py pane.py version.py
 APPIMAGE_BIN  := $(HOME)/.local/bin/stellar-text.AppImage
 DESKTOP_ENTRY := $(HOME)/.local/share/applications/stellar-text.desktop
 
