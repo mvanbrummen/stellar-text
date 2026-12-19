@@ -10,7 +10,7 @@ sync with the tab bar.
 import json
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QLabel, QMessageBox
 
 from session import SessionStore
 
@@ -292,3 +292,20 @@ def test_closing_modified_buffer_with_content_still_prompts(
 
     assert len(record_discard_prompt) == 1
     assert window.tabs.count() == 0  # the stub answers Discard
+
+
+def test_help_menu_has_about_option(window):
+    help_menus = [a.menu() for a in window.menuBar().actions()
+                  if a.menu() is not None and a.menu().title() == "&Help"]
+    assert len(help_menus) == 1
+    texts = [action.text() for action in help_menus[0].actions()]
+    assert "About" in texts
+
+
+def test_about_dialog_lists_copyright_and_technologies(window):
+    dialog = window._about_dialog()
+    assert dialog.isModal()
+    texts = " ".join(label.text() for label in dialog.findChildren(QLabel))
+    assert "Copyright © Stellar Text Authors 2026" in texts
+    for tech in ("Python", "PySide6", "Pygments"):
+        assert tech in texts

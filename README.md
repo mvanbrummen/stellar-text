@@ -26,6 +26,8 @@ documents, line numbers and Sublime-style syntax highlighting.
 - Application icon on the window, taskbar and desktop menu
 - Sublime-style session persistence: unsaved work survives restarts and
   quitting never prompts to discard changes
+- Help menu with an About dialog: copyright and the technologies behind the
+  editor (Python 3, PySide6, Pygments)
 
 ## Requirements
 

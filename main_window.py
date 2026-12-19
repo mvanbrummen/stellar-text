@@ -2,11 +2,11 @@
 
 import os
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
-                               QMainWindow, QMessageBox, QStackedWidget,
-                               QTabBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QHBoxLayout,
+                               QLabel, QMainWindow, QMessageBox, QPushButton,
+                               QStackedWidget, QTabBar, QVBoxLayout, QWidget)
 
 from editor import CodeEditor
 from find_replace import FindReplaceDialog
@@ -251,6 +251,8 @@ class MainWindow(QMainWindow):
         self.act_zoom_out = action("Decrease Font Size", "Ctrl+-",
                                    self._zoom_out)
 
+        self.act_about = action("About", None, self.show_about)
+
     def _create_menus(self):
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addActions([self.act_new, self.act_open, self.act_save,
@@ -270,6 +272,9 @@ class MainWindow(QMainWindow):
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_zoom_in, self.act_zoom_out])
+
+        help_menu = self.menuBar().addMenu("&Help")
+        help_menu.addAction(self.act_about)
 
     # -- Editor helpers ------------------------------------------------------
 
@@ -637,3 +642,30 @@ class MainWindow(QMainWindow):
         self._find_dialog.show()
         self._find_dialog.raise_()
         self._find_dialog.activateWindow()
+
+    # -- Help ----------------------------------------------------------------
+
+    def show_about(self):
+        """Show the About dialog (copyright and the technologies used)."""
+        self._about_dialog().exec()
+
+    def _about_dialog(self) -> QDialog:
+        """Build the small modal shown by the Help → About menu option."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"About {APP_NAME}")
+        dialog.setModal(True)
+
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(QLabel(f"<h3>{APP_NAME}</h3>"))
+        layout.addWidget(QLabel("Copyright © Stellar Text Authors 2026"))
+        layout.addWidget(QLabel(
+            "Built with:<br>"
+            "&nbsp;&nbsp;Python 3<br>"
+            "&nbsp;&nbsp;PySide6 (Qt for Python)<br>"
+            "&nbsp;&nbsp;Pygments"))
+
+        ok_button = QPushButton("OK")
+        ok_button.setDefault(True)
+        ok_button.clicked.connect(dialog.accept)
+        layout.addWidget(ok_button, 0, Qt.AlignmentFlag.AlignRight)
+        return dialog
