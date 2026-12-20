@@ -12,7 +12,7 @@ import json
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent, QTextCursor
-from PySide6.QtWidgets import QLabel, QMessageBox
+from PySide6.QtWidgets import QLabel, QMessageBox, QPlainTextEdit
 
 from session import SessionStore
 from version import APP_VERSION
@@ -501,3 +501,85 @@ def test_case_conversion_is_one_undo_step(window):
 
     editor.undo()
     assert editor.toPlainText() == "hello\n"
+
+
+# -- View → Word Wrap ---------------------------------------------------------
+
+def test_view_menu_has_a_checkable_word_wrap_toggle(window):
+    view_menus = [a.menu() for a in window.menuBar().actions()
+                  if a.menu() is not None and a.menu().title() == "&View"]
+    assert len(view_menus) == 1
+    texts = [action.text() for action in view_menus[0].actions()]
+    assert "Word Wrap" in texts
+    # It is a toggle, not a momentary action, and starts off.
+    assert window.act_word_wrap.isCheckable()
+    assert not window.act_word_wrap.isChecked()
+
+
+def test_word_wrap_toggle_wraps_and_unwraps_every_editor(window):
+    first = window._current_editor()  # the initial tab
+    window.new_file()
+    second = window._current_editor()
+    assert first is not second
+
+    # trigger() on a checkable action flips its state and emits triggered,
+    # exactly like clicking the menu item.
+    window.act_word_wrap.trigger()
+    assert window.act_word_wrap.isChecked()
+    for editor in (first, second):
+        assert editor.lineWrapMode() \
+            == QPlainTextEdit.LineWrapMode.WidgetWidth
+
+    window.act_word_wrap.trigger()
+    assert not window.act_word_wrap.isChecked()
+    for editor in (first, second):
+        assert editor.lineWrapMode() == QPlainTextEdit.LineWrapMode.NoWrap
+
+
+def test_word_wrap_applies_to_inactive_panes_too(window):
+    first = window._current_editor()
+    window._split_pane()  # the new pane becomes active; the first is not
+    second = window._current_editor()
+    assert second is not first
+
+    window.act_word_wrap.trigger()
+    # Word wrap is window-level: even the inactive pane's buffer wraps.
+    assert first.lineWrapMode() \
+        == QPlainTextEdit.LineWrapMode.WidgetWidth
+    assert second.lineWrapMode() \
+        == QPlainTextEdit.LineWrapMode.WidgetWidth
+
+
+def test_new_editors_inherit_the_word_wrap_setting(window):
+    window.act_word_wrap.trigger()
+    window.new_file()
+    editor = window._current_editor()
+    assert editor.lineWrapMode() \
+        == QPlainTextEdit.LineWrapMode.WidgetWidth
+
+
+def test_word_wrap_setting_is_persisted_with_the_session(window_factory):
+    win = window_factory()
+    win.act_word_wrap.trigger()
+    win.close()  # persists the session immediately (closeEvent)
+
+    win2 = window_factory()
+    # The menu tick and the restored buffers both reflect the setting.
+    assert win2.act_word_wrap.isChecked()
+    editor = win2._current_editor()
+    assert editor.lineWrapMode() \
+        == QPlainTextEdit.LineWrapMode.WidgetWidth
+
+
+def test_sessions_without_a_word_wrap_setting_stay_unwrapped(
+        window_factory, session_file):
+    # Session files written before the setting existed lack the field;
+    # they must restore with word wrap off, never crash.
+    SessionStore(session_file).save({
+        "tabs": [{"path": None, "content": "hello\n", "modified": False}],
+        "active": 0,
+    })
+    win = window_factory()
+    assert not win.act_word_wrap.isChecked()
+    assert win._current_editor().lineWrapMode() \
+        == QPlainTextEdit.LineWrapMode.NoWrap

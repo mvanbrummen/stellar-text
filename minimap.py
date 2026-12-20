@@ -120,7 +120,11 @@ class MinimapWidget(QWidget):
     # -- Geometry ------------------------------------------------------------
 
     def _document_height(self) -> float:
-        """Document height in pixels: one uniform line per block."""
+        """Document height estimate: one uniform line per block.  With
+        View → Word Wrap on, wrapped blocks span several visual lines, so
+        this underestimates the real height and the viewport overlay reads
+        a little thick — it still tracks the scroll position, which is
+        what the normalised mapping relies on."""
         editor = self._editor
         return (editor.document().blockCount()
                 * editor.fontMetrics().lineSpacing())
@@ -214,9 +218,11 @@ class MinimapWidget(QWidget):
             # that returns the block's offset relative to the current
             # scroll position (its top() goes negative once the view
             # scrolls), which would shift the whole preview with the
-            # editor.  Block numbers are stable, and this editor has
-            # wrapping disabled, so one block == one visual line of
-            # constant height and the mapping is linear.
+            # editor.  Block numbers are stable, so the mapping is
+            # linear.  The preview draws one line per block even with
+            # View → Word Wrap on — a wrapped block is under-represented,
+            # which beats needing per-block layout metrics that only
+            # exist for blocks the editor has actually laid out.
             y = block.blockNumber() * line_height * scale
             if y > h:
                 break

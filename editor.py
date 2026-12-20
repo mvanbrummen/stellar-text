@@ -205,6 +205,18 @@ class CodeEditor(QPlainTextEdit):
                            QTextCursor.MoveMode.KeepAnchor)
         self.setTextCursor(cursor)
 
+    def set_word_wrap(self, enabled: bool):
+        """Wrap the buffer's lines to the editor's current width.
+
+        On: the widget-width wrap mode — lines wrap at the editor
+        widget's own width, so the wrap width tracks the pane (or the
+        window) as it is resized.  Off: no wrapping, and long lines
+        scroll sideways instead.  Driven by the View → Word Wrap
+        toggle in the main window."""
+        self.setLineWrapMode(
+            QPlainTextEdit.LineWrapMode.WidgetWidth if enabled
+            else QPlainTextEdit.LineWrapMode.NoWrap)
+
     def increase_font_size(self):
         self._set_font_size(self.font().pointSize() + 1)
 

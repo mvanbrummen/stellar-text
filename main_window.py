@@ -188,6 +188,11 @@ class MainWindow(QMainWindow):
         self._panes: list[EditorPane] = []
         self._active_pane: EditorPane | None = None
 
+        # View → Word Wrap: a window-level setting — whether buffers wrap
+        # their lines to the editor widget's width.  Applied to every
+        # editor (existing and new) and persisted with the session.
+        self._word_wrap = False
+
         self._find_dialog = FindReplaceDialog(self)
 
         # No size grip: the corner widgets (language selector) should sit
@@ -493,6 +498,11 @@ class MainWindow(QMainWindow):
                                    self._zoom_out,
                                    icon=_menu_icon("zoom_out"))
 
+        # A checkable view toggle (not a momentary action): Word Wrap is
+        # applied to every editor and remembered across restarts.
+        self.act_word_wrap = action("Word Wrap", None, self._toggle_word_wrap)
+        self.act_word_wrap.setCheckable(True)
+
         self.act_vertical_split = action(
             "Vertical Split", "Alt+Shift+2", self._split_pane,
             icon=_menu_icon("vertical_split"))
@@ -525,6 +535,8 @@ class MainWindow(QMainWindow):
 
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addActions([self.act_zoom_in, self.act_zoom_out])
+        view_menu.addSeparator()
+        view_menu.addAction(self.act_word_wrap)
         view_menu.addSeparator()
         view_menu.addActions([self.act_vertical_split, self.act_single_pane])
 
@@ -564,6 +576,8 @@ class MainWindow(QMainWindow):
         # Sublime-style: the file extension decides the syntax.  Untitled
         # buffers start as Plain Text.
         editor.set_syntax_language(detect_language(path))
+        # View → Word Wrap applies to every buffer, new and restored alike.
+        editor.set_word_wrap(self._word_wrap)
 
         editor.cursorPositionChanged.connect(self._update_status_bar)
         editor.document().modificationChanged.connect(self._update_title)
@@ -901,7 +915,8 @@ class MainWindow(QMainWindow):
                     "encoding": editor.encoding,
                     "pane": pane_index,
                 })
-        return {"tabs": tabs, "active": active, "active_pane": active_pane}
+        return {"tabs": tabs, "active": active, "active_pane": active_pane,
+                "word_wrap": self._word_wrap}
 
     def restore_session(self) -> bool:
         """Rebuild the tabs (into their panes) from the saved session.
@@ -910,6 +925,13 @@ class MainWindow(QMainWindow):
         state = self._session.load()
         if state is None:
             return False
+        # Word Wrap is a window-level setting persisted with the session.
+        # Restore it before any tab is built so every editor picks the mode
+        # up in _add_editor(); setChecked() syncs the menu tick without
+        # re-firing triggered(), so nothing is applied twice.
+        word_wrap = bool(state.get("word_wrap", False))
+        self._word_wrap = word_wrap
+        self.act_word_wrap.setChecked(word_wrap)
         entries = [entry for entry in state.get("tabs", [])
                    if isinstance(entry, dict)]
         # The pane count comes from the highest tab pane index found,
@@ -1017,6 +1039,19 @@ class MainWindow(QMainWindow):
         editor = self._current_editor()
         if editor is not None:
             editor.decrease_font_size()
+
+    def _toggle_word_wrap(self, checked: bool):
+        """View → Word Wrap: wrap every editor's lines to the width of its
+        widget — the pane's editing area — so long lines fold onto as many
+        wrapped lines as the pane is wide (and rewrap when it is resized),
+        instead of scrolling sideways.  Window-level: it applies to every
+        open buffer, including those in inactive panes, and new buffers
+        inherit the setting (see ``_add_editor``)."""
+        self._word_wrap = checked
+        for pane in self._panes:
+            for index in range(pane.stack.count()):
+                pane.stack.widget(index).set_word_wrap(checked)
+        self._schedule_session_save()
 
     # -- Find / replace ------------------------------------------------------
 
