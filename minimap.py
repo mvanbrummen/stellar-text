@@ -3,8 +3,9 @@
 A narrow widget painted on the right edge of the window that renders a
 zoomed-out preview of the current document together with a translucent
 overlay marking the visible viewport.  The overlay can be dragged up and
-down to scroll quickly, and clicking elsewhere in the minimap jumps the
-editor view so the clicked area becomes centred.
+down to scroll quickly, clicking elsewhere in the minimap jumps the
+editor view so the clicked area becomes centred, and the mouse wheel
+scrolls the document while hovering over the minimap.
 """
 
 from PySide6.QtCore import QRectF, Qt, QTimer
@@ -65,6 +66,8 @@ class MinimapWidget(QWidget):
         self._content_pix = None
         self._dragging = False
         self._drag_offset = 0.0
+        # Fractional wheel scroll not yet turned into whole lines.
+        self._wheel_accum = 0.0
 
         # Content is re-rendered at most once per RENDER_DELAY_MS so typing
         # does not repaint the preview on every keystroke.
@@ -272,6 +275,25 @@ class MinimapWidget(QWidget):
 
     def mouseReleaseEvent(self, event):
         self._dragging = False
+
+    def wheelEvent(self, event):
+        """Scroll the bound editor's document with the wheel.
+
+        The wheel acts like a scrollbar over the minimap: one notch
+        scrolls one scrollbar step (the scrollbar is line-based, one
+        step == one line).  High-resolution wheels send deltas below a
+        full notch; those accumulate instead of truncating to zero."""
+        if self._editor is None:
+            return
+        scrollbar = self._editor.verticalScrollBar()
+        # Scrolling the wheel away from the user (positive delta) moves
+        # the view up, i.e. towards lower scrollbar values.
+        self._wheel_accum -= (event.angleDelta().y() / 120.0
+                              * scrollbar.singleStep())
+        lines = int(self._wheel_accum)
+        if lines:
+            self._wheel_accum -= lines
+            scrollbar.setValue(scrollbar.value() + lines)
 
     def leaveEvent(self, event):
         self.unsetCursor()

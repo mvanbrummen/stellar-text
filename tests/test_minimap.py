@@ -1,6 +1,6 @@
 """Tests for the minimap (minimap.py).
 
-Three invariants are covered:
+The covered invariants:
 
 * Syntax colours live in each block's text-layout formats, so the
   minimap must read them from there; the block/fragment char format is
@@ -12,9 +12,13 @@ Three invariants are covered:
 * The preview is positioned by block number: ``blockBoundingGeometry()``
   is relative to the current scroll offset, so positioning through it
   shifted the whole preview whenever the editor scrolled.
+* The wheel over the minimap scrolls the editor's line-based scrollbar
+  (one notch == one step), and sub-notch deltas accumulate.
 """
 
 import pytest
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from pygments.token import Token
 
 from editor import CodeEditor
@@ -34,6 +38,22 @@ def _bound_pair(qapp, lines=500):
     minimap.set_editor(editor)
     qapp.processEvents()
     return editor, minimap
+
+
+def _wheel(qapp, minimap, notches):
+    """Send a wheel event of the given notch count (negative = down)."""
+    delta = int(round(notches * 120))
+    event = QWheelEvent(
+        QPointF(minimap.width() / 2, minimap.height() / 2),
+        QPointF(0, 0),
+        QPoint(0, delta),
+        QPoint(0, delta),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    qapp.sendEvent(minimap, event)
 
 
 def test_line_color_uses_the_first_syntax_colour(qapp):
@@ -133,3 +153,48 @@ def test_preview_stays_put_while_the_editor_scrolls(qapp):
     qapp.processEvents()
     minimap._render_content()
     assert columns(minimap._content_pix) == before
+
+
+def test_wheel_over_the_minimap_scrolls_the_editor(qapp):
+    """The wheel acts like a scrollbar over the minimap: one notch
+    scrolls one line in the usual direction, and the value clamps at
+    both ends instead of running out of range."""
+    editor, minimap = _bound_pair(qapp)
+    scrollbar = editor.verticalScrollBar()
+    assert scrollbar.value() == 0
+
+    # One notch toward the user scrolls down one line; one notch away
+    # scrolls back up.
+    _wheel(qapp, minimap, -1)
+    assert scrollbar.value() == 1
+    _wheel(qapp, minimap, 1)
+    assert scrollbar.value() == 0
+
+    _wheel(qapp, minimap, -5)
+    assert scrollbar.value() == 5
+
+    # Clamped at both ends, never out of range.
+    for _ in range(scrollbar.maximum() + 5):
+        _wheel(qapp, minimap, -1)
+    assert scrollbar.value() == scrollbar.maximum()
+    for _ in range(scrollbar.maximum() + 5):
+        _wheel(qapp, minimap, 1)
+    assert scrollbar.value() == 0
+
+
+def test_wheel_sub_notch_deltas_accumulate(qapp):
+    """High-resolution wheels send deltas below a full notch; they must
+    accumulate rather than truncate to zero."""
+    editor, minimap = _bound_pair(qapp)
+    scrollbar = editor.verticalScrollBar()
+    for _ in range(4):
+        _wheel(qapp, minimap, -0.25)  # 30 units: a quarter of a notch
+    assert scrollbar.value() == 1
+
+
+def test_wheel_without_an_editor_is_inert(qapp):
+    """A detached minimap ignores wheel events instead of crashing."""
+    minimap = MinimapWidget()
+    minimap.resize(96, 300)
+    minimap.show()
+    _wheel(qapp, minimap, -3)  # must not raise

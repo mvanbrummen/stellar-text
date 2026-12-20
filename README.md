@@ -17,9 +17,9 @@ documents, line numbers and Sublime-style syntax highlighting.
 - Double-click empty tab-bar space to open a new tab (Sublime-style)
 - Sublime-style tab naming for unsaved buffers: the tab follows the first
   line of text (truncated), and the file name takes over once saved
-- Minimap (overview ruler) on the right: drag the overlay to scroll or
-  click elsewhere to jump — it replaces the vertical scrollbar (mouse
-  wheel and keyboard scrolling still work)
+- Minimap (overview ruler) on the right: drag the overlay to scroll, click
+  elsewhere to jump, or hover and use the mouse wheel — it replaces the
+  vertical scrollbar (keyboard scrolling still works)
 - Line numbers, current-line highlighting and a monospaced programming font
 - Sublime-style modified-line marks: lines changed since the last save are
   flagged with a vertical orange bar in the gutter; marks clear on save and
