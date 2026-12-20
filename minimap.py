@@ -112,36 +112,52 @@ class MinimapWidget(QWidget):
 
     # -- Geometry ------------------------------------------------------------
 
-    def _current_scale(self) -> float:
-        """Minimap pixels per document pixel (vertical)."""
-        if self._editor is None or self.height() <= 0:
-            return 1.0
-        total = (self._editor.verticalScrollBar().maximum()
-                 + self._editor.viewport().height())
-        return self.height() / max(1, total)
+    def _document_height(self) -> float:
+        """Document height in pixels: one uniform line per block."""
+        editor = self._editor
+        return (editor.document().blockCount()
+                * editor.fontMetrics().lineSpacing())
 
     def _overlay_rect(self) -> QRectF:
-        """Viewport indicator in widget coordinates."""
+        """Viewport indicator in widget coordinates.
+
+        The editor's scrollbar is line-based (value == first visible
+        block number, maximum == blockCount - pageStep), so the overlay
+        is placed by the *normalised* scroll fraction rather than by
+        treating the scrollbar value as pixels."""
         editor = self._editor
-        scale = self._current_scale()
-        top = editor.verticalScrollBar().value() * scale
-        height = max(editor.viewport().height() * scale, MIN_OVERLAY_HEIGHT)
+        document_height = self._document_height()
+        height = max(
+            self.height() * editor.viewport().height()
+            / max(1, document_height),
+            MIN_OVERLAY_HEIGHT,
+        )
+        height = min(height, self.height())
+        scrollbar = editor.verticalScrollBar()
+        scroll_fraction = (
+            scrollbar.value() / scrollbar.maximum()
+            if scrollbar.maximum() else 0.0
+        )
+        top = scroll_fraction * (self.height() - height)
         return QRectF(0, top, self.width(), height)
 
     # -- Scrolling -----------------------------------------------------------
 
+    def _scroll_to_minimap_top(self, top: float):
+        """Map a minimap position to the editor's scrollbar range."""
+        scrollbar = self._editor.verticalScrollBar()
+        travel = self.height() - self._overlay_rect().height()
+        fraction = max(0.0, min(1.0, top / travel)) if travel > 0 else 0.0
+        scrollbar.setValue(round(fraction * scrollbar.maximum()))
+
     def _jump_to(self, widget_y: float):
         """Centre the visible viewport on the clicked document position."""
-        scrollbar = self._editor.verticalScrollBar()
-        doc_y = widget_y / self._current_scale()
-        target = int(doc_y - self._editor.viewport().height() / 2)
-        scrollbar.setValue(max(0, min(target, scrollbar.maximum())))
+        overlay_height = self._overlay_rect().height()
+        self._scroll_to_minimap_top(widget_y - overlay_height / 2)
 
     def _drag_to(self, widget_y: float):
         """Place the top of the viewport indicator at a widget position."""
-        scrollbar = self._editor.verticalScrollBar()
-        target = int(widget_y / self._current_scale())
-        scrollbar.setValue(max(0, min(target, scrollbar.maximum())))
+        self._scroll_to_minimap_top(widget_y)
 
     # -- Rendering -----------------------------------------------------------
 
@@ -168,8 +184,9 @@ class MinimapWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.scale(dpr, dpr)
 
-        scale = h / max(1, editor.verticalScrollBar().maximum()
-                        + editor.viewport().height())
+        line_height = max(1, editor.fontMetrics().lineSpacing())
+        line_count = max(1, editor.document().blockCount())
+        scale = h / max(1, line_count * line_height)
 
         # Tiny text: shrink the editor font proportionally to the scale,
         # clamped so lines stay legible-ish and never vanish.
@@ -186,10 +203,14 @@ class MinimapWidget(QWidget):
         document = editor.document()
         block = document.firstBlock()
         while block.isValid():
-            # QPlainTextEdit.blockBoundingGeometry gives the block's
-            # position in document coordinates (the layout's
-            # blockBoundingRect is block-relative).
-            y = editor.blockBoundingGeometry(block).top() * scale
+            # Position by block number, not blockBoundingGeometry():
+            # that returns the block's offset relative to the current
+            # scroll position (its top() goes negative once the view
+            # scrolls), which would shift the whole preview with the
+            # editor.  Block numbers are stable, and this editor has
+            # wrapping disabled, so one block == one visual line of
+            # constant height and the mapping is linear.
+            y = block.blockNumber() * line_height * scale
             if y > h:
                 break
             text = block.text()[:max_chars]

@@ -175,6 +175,14 @@ are load-bearing, and several earlier hypotheses turned out to be wrong.
   its per-line colour from `block.layout().formats()` via `line_color()`
   in minimap.py — reading `block.charFormat()` yields an unset foreground
   that reports as valid black, which painted the preview black-on-dark.
+- **QPlainTextEdit's vertical scrollbar is line-based, not pixel-based**:
+  `value()` is the first visible block's number and `maximum()` is
+  `blockCount - pageStep` (verified empirically on PySide6 6.12.1).  The
+  minimap therefore maps scroll positions by the normalised fraction
+  (`value / maximum`) and positions preview lines by block number;
+  `blockBoundingGeometry()` is relative to the current scroll offset
+  (its `top()` goes negative once the view scrolls), so anything
+  positioned through it shifts with the editor's scrolling.
 - **`rehighlight()` emits a spurious `contentsChanged` after the pass** (and
   bumps the document revision for the pass), and **edits highlight their
   blocks before emitting `contentsChanged`**. `StellarSyntaxHighlighter`
