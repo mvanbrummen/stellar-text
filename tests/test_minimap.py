@@ -13,7 +13,8 @@ The covered invariants:
   is relative to the current scroll offset, so positioning through it
   shifted the whole preview whenever the editor scrolled.
 * The wheel over the minimap scrolls the editor's line-based scrollbar
-  (one notch == one step), and sub-notch deltas accumulate.
+  twice as fast as the editor's own wheel (sub-notch deltas
+  accumulate).
 """
 
 import pytest
@@ -40,11 +41,15 @@ def _bound_pair(qapp, lines=500):
     return editor, minimap
 
 
-def _wheel(qapp, minimap, notches):
-    """Send a wheel event of the given notch count (negative = down)."""
+def _wheel(qapp, widget, notches):
+    """Send a wheel event of the given notch count (negative = down).
+
+    Send to the minimap directly, or to the editor's viewport (that is
+    the widget under the cursor over the text, and QPlainTextEdit
+    handles wheel scrolling there)."""
     delta = int(round(notches * 120))
     event = QWheelEvent(
-        QPointF(minimap.width() / 2, minimap.height() / 2),
+        QPointF(0, 0),
         QPointF(0, 0),
         QPoint(0, delta),
         QPoint(0, delta),
@@ -53,7 +58,7 @@ def _wheel(qapp, minimap, notches):
         Qt.ScrollPhase.NoScrollPhase,
         False,
     )
-    qapp.sendEvent(minimap, event)
+    qapp.sendEvent(widget, event)
 
 
 def test_line_color_uses_the_first_syntax_colour(qapp):
@@ -156,30 +161,48 @@ def test_preview_stays_put_while_the_editor_scrolls(qapp):
 
 
 def test_wheel_over_the_minimap_scrolls_the_editor(qapp):
-    """The wheel acts like a scrollbar over the minimap: one notch
-    scrolls one line in the usual direction, and the value clamps at
-    both ends instead of running out of range."""
+    """The wheel acts like a scrollbar over the minimap, but at twice
+    the editor's speed: one notch scrolls 2 * wheelScrollLines()
+    lines, and the value clamps at both ends instead of running out
+    of range."""
     editor, minimap = _bound_pair(qapp)
     scrollbar = editor.verticalScrollBar()
+    rate = 2 * qapp.wheelScrollLines()
     assert scrollbar.value() == 0
 
-    # One notch toward the user scrolls down one line; one notch away
-    # scrolls back up.
+    # One notch toward the user scrolls down by two notches' worth of
+    # editor speed; one notch away scrolls back up.
     _wheel(qapp, minimap, -1)
-    assert scrollbar.value() == 1
+    assert scrollbar.value() == rate
     _wheel(qapp, minimap, 1)
     assert scrollbar.value() == 0
 
     _wheel(qapp, minimap, -5)
-    assert scrollbar.value() == 5
+    assert scrollbar.value() == 5 * rate
 
     # Clamped at both ends, never out of range.
-    for _ in range(scrollbar.maximum() + 5):
+    for _ in range(scrollbar.maximum() // rate + 5):
         _wheel(qapp, minimap, -1)
     assert scrollbar.value() == scrollbar.maximum()
-    for _ in range(scrollbar.maximum() + 5):
+    for _ in range(scrollbar.maximum() // rate + 5):
         _wheel(qapp, minimap, 1)
     assert scrollbar.value() == 0
+
+
+def test_minimap_wheel_is_twice_the_editor_speed(qapp):
+    """Same wheel notch over the text vs. over the minimap: the
+    minimap must move exactly twice as far (QPlainTextEdit scrolls
+    wheelScrollLines() lines per notch)."""
+    editor, minimap = _bound_pair(qapp)
+    scrollbar = editor.verticalScrollBar()
+    editor_rate = qapp.wheelScrollLines()
+
+    _wheel(qapp, editor.viewport(), -1)
+    assert scrollbar.value() == editor_rate
+    scrollbar.setValue(0)
+
+    _wheel(qapp, minimap, -1)
+    assert scrollbar.value() == 2 * editor_rate
 
 
 def test_wheel_sub_notch_deltas_accumulate(qapp):
@@ -187,9 +210,11 @@ def test_wheel_sub_notch_deltas_accumulate(qapp):
     accumulate rather than truncate to zero."""
     editor, minimap = _bound_pair(qapp)
     scrollbar = editor.verticalScrollBar()
-    for _ in range(4):
+    for _ in range(2):
         _wheel(qapp, minimap, -0.25)  # 30 units: a quarter of a notch
-    assert scrollbar.value() == 1
+    # Two quarter-notches at double rate add up to half a double-rate
+    # notch, i.e. exactly wheelScrollLines() lines.
+    assert scrollbar.value() == qapp.wheelScrollLines()
 
 
 def test_wheel_without_an_editor_is_inert(qapp):

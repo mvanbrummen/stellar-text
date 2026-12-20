@@ -11,7 +11,7 @@ scrolls the document while hovering over the minimap.
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPainter,
                            QPen, QPixmap)
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from editor import preferred_monospace_font
 
@@ -20,6 +20,10 @@ RENDER_DELAY_MS = 120
 MIN_FONT_PX = 3
 MAX_FONT_PX = 8
 MIN_OVERLAY_HEIGHT = 6  # keep the overlay grabbable when zoomed out
+# Wheel notches over the minimap scroll this many times as far as the
+# editor's own wheel (QPlainTextEdit scrolls wheelScrollLines() lines
+# per notch), so the overview ruler moves faster than the text.
+WHEEL_SPEED_FACTOR = 2
 
 BG_COLOR = QColor("#1b1e24")
 SEPARATOR_COLOR = QColor("#101216")
@@ -279,17 +283,20 @@ class MinimapWidget(QWidget):
     def wheelEvent(self, event):
         """Scroll the bound editor's document with the wheel.
 
-        The wheel acts like a scrollbar over the minimap: one notch
-        scrolls one scrollbar step (the scrollbar is line-based, one
-        step == one line).  High-resolution wheels send deltas below a
+        The wheel acts like a scrollbar over the minimap, but faster:
+        one notch scrolls WHEEL_SPEED_FACTOR times the editor's own
+        wheel rate (QPlainTextEdit scrolls ``wheelScrollLines()``
+        lines per notch).  High-resolution wheels send deltas below a
         full notch; those accumulate instead of truncating to zero."""
         if self._editor is None:
             return
         scrollbar = self._editor.verticalScrollBar()
+        lines_per_notch = (WHEEL_SPEED_FACTOR
+                           * QApplication.wheelScrollLines())
         # Scrolling the wheel away from the user (positive delta) moves
         # the view up, i.e. towards lower scrollbar values.
         self._wheel_accum -= (event.angleDelta().y() / 120.0
-                              * scrollbar.singleStep())
+                              * lines_per_notch)
         lines = int(self._wheel_accum)
         if lines:
             self._wheel_accum -= lines
