@@ -4,6 +4,8 @@ A lightweight, native Linux text editor inspired by Sublime Text. Built with
 Python 3 and PySide6 (Qt for Python), with a clean dark theme, tabbed
 documents, line numbers and Sublime-style syntax highlighting.
 
+![Stellar Text screenshot](assets/screenshot.png)
+
 ## Features
 
 - Tabbed editing with multiple open documents
@@ -310,6 +312,7 @@ stellar-text/
 ├── version.py              # App version (single source of truth)
 ├── tests/                  # pytest suite (offscreen Qt)
 ├── icons/                  # Application icon + monochrome menu icons (SVG)
+├── assets/                 # README assets (screenshot)
 ├── scripts/
 │   ├── build-appimage.sh   # AppImage builder (bundled CPython + PySide6)
 │   ├── build-macos.sh      # macOS .app builder (same ingredients, .app layout)
